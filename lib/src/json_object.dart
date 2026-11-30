@@ -2,6 +2,8 @@ import 'dart:collection';
 
 import 'decode_json.dart';
 
+part 'json_field_readers.dart';
+
 /// A JSON object: string keys, JSON values, read through the readers below.
 /// Holding one means the shape was checked, so nothing downstream checks it
 /// again, and nothing can change it, all the way down.
@@ -31,7 +33,8 @@ import 'decode_json.dart';
 ///
 /// A map is never a [JsonObject] at runtime, so `map as JsonObject` throws
 /// and `map is JsonObject` is false: the doors are the only way in.
-final class JsonObject extends UnmodifiableMapBase<String, Object?> {
+final class JsonObject extends UnmodifiableMapBase<String, Object?>
+    with _JsonFieldReaders {
   const JsonObject._(this._fields, this._depth);
 
   /// [fields], already frozen, as a [JsonObject] whose depth is measured.
@@ -128,13 +131,56 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?> {
         _ => null,
       };
 
-  /// Whether [k] is present, even with a null value.
-  bool has(String k) => _fields.containsKey(k);
+  @override
+  Object? _lookup(String k) => _fields[k];
 
-  /// The field as it was decoded, for a value whose shape the caller reads
-  /// with a pattern (one of several kinds) or passes on untouched. An object
-  /// inside is a [JsonObject], and a list refuses changes.
-  Object? raw(String k) => _fields[k];
+  @override
+  bool _contains(String k) => _fields.containsKey(k);
+
+  /// What [build] makes of this object, read strictly: any field [build]
+  /// never asks [RecordingJsonReader] for is refused with a
+  /// [JsonFieldException] naming it, so the fields a decoder reads are the
+  /// only ones it accepts, written once.
+  ///
+  /// A field counts as read when a reader is asked for it, even when it is
+  /// absent ([RecordingJsonReader.has] too), so an optional field is
+  /// accepted. A field read only in some cases is refused in the others:
+  /// if [build] reads `y` only when `x` is true, a `y` beside a false `x` is
+  /// refused, since there it means nothing.
+  ///
+  /// An `OrNull` reader takes a field present as null the same as an absent
+  /// one. To refuse an explicit null as well, ask [RecordingJsonReader.has]
+  /// first: `r.has('rules') ? r.object('rules') : null`.
+  ///
+  /// An object with several kinds reads the field that says which, with
+  /// [RecordingJsonReader.oneOf] or [RecordingJsonReader.parsed] into an
+  /// enum, and switches on it, so the compiler checks every kind is built:
+  ///
+  /// ```dart
+  /// json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+  ///   Case.edited => Edited(text: r.string('text')),
+  ///   Case.deleted => const Deleted(),
+  /// });
+  /// ```
+  ///
+  /// A nested object from [RecordingJsonReader.object] is a plain
+  /// [JsonObject], strict only if its own decoder uses [strictly]; read it
+  /// with [RecordingJsonReader.decoded] so its refusals name the whole path.
+  T strictly<T>(T Function(RecordingJsonReader r) build) {
+    final r = RecordingJsonReader._(this);
+    final T built;
+    try {
+      built = build(r);
+    } finally {
+      r._closed = true;
+    }
+    for (final k in _fields.keys) {
+      if (!r._asked.contains(k)) {
+        throw JsonFieldException(k, 'a field this decoder reads');
+      }
+    }
+    return built;
+  }
 
   /// The field names, for an object used as a dictionary, whose keys are
   /// data rather than names the code knows. Read each value with a reader.
@@ -165,66 +211,6 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?> {
   /// package's API is. A read from it is unchecked, which is what the name
   /// says.
   Map<String, Object?> asUncheckedMap() => this;
-
-  String string(String k) => switch (_fields[k]) {
-        final String s => s,
-        _ => throw JsonFieldException(k, 'a string'),
-      };
-  String? stringOrNull(String k) => _fields[k] == null ? null : string(k);
-
-  /// A whole number, as [wholeNumber] reads one.
-  int integer(String k) =>
-      wholeNumber(_fields[k]) ?? (throw JsonFieldException(k, 'an integer'));
-  int? integerOrNull(String k) => _fields[k] == null ? null : integer(k);
-
-  /// Any finite number, `3` or `3.5`. JSON has no infinity, but a literal
-  /// too large for a double (`1e400`) decodes as one, and `toInt` throws on
-  /// it.
-  num number(String k) => switch (_fields[k]) {
-        final num n when n.isFinite => n,
-        _ => throw JsonFieldException(k, 'a finite number'),
-      };
-  num? numberOrNull(String k) => _fields[k] == null ? null : number(k);
-
-  bool boolean(String k) => switch (_fields[k]) {
-        final bool b => b,
-        _ => throw JsonFieldException(k, 'true or false'),
-      };
-  bool? booleanOrNull(String k) => _fields[k] == null ? null : boolean(k);
-
-  JsonObject object(String k) => switch (_fields[k]) {
-        final JsonObject o => o,
-        _ => throw JsonFieldException(k, 'an object'),
-      };
-  JsonObject? objectOrNull(String k) => _fields[k] == null ? null : object(k);
-
-  /// The field's list itself, which refuses changes.
-  List<Object?> list(String k) => _list(k, 'a list');
-  List<Object?>? listOrNull(String k) => _fields[k] == null ? null : list(k);
-
-  List<String> strings(String k) => List.unmodifiable([
-        for (final x in _list(k, 'a list of strings'))
-          x is String ? x : throw JsonFieldException(k, 'a list of strings'),
-      ]);
-  List<String>? stringsOrNull(String k) =>
-      _fields[k] == null ? null : strings(k);
-
-  List<JsonObject> objects(String k) => List.unmodifiable([
-        for (final x in _list(k, 'a list of objects'))
-          x is JsonObject
-              ? x
-              : throw JsonFieldException(k, 'a list of objects'),
-      ]);
-  List<JsonObject>? objectsOrNull(String k) =>
-      _fields[k] == null ? null : objects(k);
-
-  /// The field as a list, or a [JsonFieldException] saying it should have
-  /// been [wanted], so a reader of a list of something names the whole shape
-  /// whichever way the field is wrong.
-  List<Object?> _list(String k, String wanted) => switch (_fields[k]) {
-        final List<Object?> l => l,
-        _ => throw JsonFieldException(k, wanted),
-      };
 }
 
 /// A JSON object that can change, for building one field by field. Turn it

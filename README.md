@@ -65,6 +65,47 @@ type. A default for an absent field is the caller's `??`, so the default sits
 where it is used. `has(k)` tells a field present with a null value apart from
 an absent one, and `raw(k)` gives a field as it was decoded.
 
+A few readers take a decoder's usual next step:
+
+- `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
+  returns null for an invalid string, refusing as `wanted` what it refuses.
+- `oneOf(k, Case.values, (c) => c.wireName)` reads the field that names one
+  of a fixed set, and its refusal lists every name it could have been.
+- `decoded(k, Quote.fromJson)` and `decodedList(k, Quote.fromJson)` decode a
+  nested object, or each in a list, and a refusal inside names its whole
+  path: `quote.text`, `quotes[2].text`.
+
+## Accepting only the fields a decoder reads
+
+`json.strictly((r) => ...)` runs a decoder with a reader that notes every
+field it is asked for, then refuses any field that was never asked for. The
+fields a decoder accepts are the fields it reads, written once, so the two
+can't disagree.
+
+```dart
+Change decodeChange(JsonObject json) =>
+    json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+          Case.edited => Edited(
+              text: r.string('text'),
+              quote: r.decodedOrNull('quote', Quote.fromJson),
+            ),
+          Case.deleted => Deleted(),
+        });
+```
+
+- A field counts as read when it is asked for, even when it is absent, so an
+  optional field is accepted. A field read only in some cases is refused in
+  the others: `{"case": "deleted", "text": "x"}` is refused above.
+- An object with several kinds reads its marker into an enum and switches on
+  it, so the compiler refuses to build a decoder that misses a kind.
+- Strictness covers one object. A nested one is strict only if its own
+  decoder uses `strictly`, as `Quote.fromJson` would.
+- An `OrNull` reader takes a field present as null as absent. To refuse an
+  explicit null, ask `r.has(k)` first: `r.has('rules') ? r.object('rules') :
+  null`.
+- The reader closes once its object is checked: a read after that is a
+  `StateError`, since it came too late to count.
+
 ## Building one object from others
 
 Each of these gives a new `JsonObject`, so no map has to come out to be
