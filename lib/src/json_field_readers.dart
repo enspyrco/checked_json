@@ -1,0 +1,193 @@
+part of 'json_object.dart';
+
+/// The typed readers, written once over two lookups, so [JsonObject] and
+/// [RecordingJsonReader] read a field the same way and only the recorder's
+/// lookups note which fields were asked for.
+///
+/// A plain reader requires its field and throws [JsonFieldException] naming
+/// it; its `OrNull` twin takes an absent or null field as null and still
+/// rejects one of the wrong type.
+mixin _JsonFieldReaders {
+  /// The value at [k], or null when it is absent.
+  Object? _lookup(String k);
+
+  /// Whether [k] is present, even with a null value.
+  bool _contains(String k);
+
+  /// Whether [k] is present, even with a null value.
+  bool has(String k) => _contains(k);
+
+  /// The field as it was decoded, for a value whose shape the caller reads
+  /// with a pattern (one of several kinds) or passes on untouched. An object
+  /// inside is a [JsonObject], and a list refuses changes.
+  Object? raw(String k) => _lookup(k);
+
+  String string(String k) => switch (_lookup(k)) {
+        final String s => s,
+        _ => throw JsonFieldException(k, 'a string'),
+      };
+  String? stringOrNull(String k) => _lookup(k) == null ? null : string(k);
+
+  /// A whole number, as [wholeNumber] reads one.
+  int integer(String k) =>
+      wholeNumber(_lookup(k)) ?? (throw JsonFieldException(k, 'an integer'));
+  int? integerOrNull(String k) => _lookup(k) == null ? null : integer(k);
+
+  /// Any finite number, `3` or `3.5`. JSON has no infinity, but a literal
+  /// too large for a double (`1e400`) decodes as one, and `toInt` throws on
+  /// it.
+  num number(String k) => switch (_lookup(k)) {
+        final num n when n.isFinite => n,
+        _ => throw JsonFieldException(k, 'a finite number'),
+      };
+  num? numberOrNull(String k) => _lookup(k) == null ? null : number(k);
+
+  bool boolean(String k) => switch (_lookup(k)) {
+        final bool b => b,
+        _ => throw JsonFieldException(k, 'true or false'),
+      };
+  bool? booleanOrNull(String k) => _lookup(k) == null ? null : boolean(k);
+
+  /// The nested object, a plain [JsonObject]: inside a [JsonObject.strictly]
+  /// its own fields are not recorded, so it is strict only if whatever reads
+  /// it uses [JsonObject.strictly] too.
+  JsonObject object(String k) => switch (_lookup(k)) {
+        final JsonObject o => o,
+        _ => throw JsonFieldException(k, 'an object'),
+      };
+  JsonObject? objectOrNull(String k) => _lookup(k) == null ? null : object(k);
+
+  /// The field's list itself, which refuses changes.
+  List<Object?> list(String k) => _list(k, 'a list');
+  List<Object?>? listOrNull(String k) => _lookup(k) == null ? null : list(k);
+
+  List<String> strings(String k) => List.unmodifiable([
+        for (final x in _list(k, 'a list of strings'))
+          x is String ? x : throw JsonFieldException(k, 'a list of strings'),
+      ]);
+  List<String>? stringsOrNull(String k) =>
+      _lookup(k) == null ? null : strings(k);
+
+  List<JsonObject> objects(String k) => List.unmodifiable([
+        for (final x in _list(k, 'a list of objects'))
+          x is JsonObject
+              ? x
+              : throw JsonFieldException(k, 'a list of objects'),
+      ]);
+  List<JsonObject>? objectsOrNull(String k) =>
+      _lookup(k) == null ? null : objects(k);
+
+  /// The string field [k] read by [parse], such as an id type's or an enum's
+  /// `parse`. A [JsonFieldException] saying it should have been [wanted]
+  /// (`a message id`) when it is absent, not a string, or one [parse]
+  /// refuses.
+  T parsed<T extends Object>(
+    String k,
+    T? Function(String) parse,
+    String wanted,
+  ) =>
+      switch (_lookup(k)) {
+        final String s => parse(s),
+        _ => null,
+      } ??
+      (throw JsonFieldException(k, wanted));
+  T? parsedOrNull<T extends Object>(
+    String k,
+    T? Function(String) parse,
+    String wanted,
+  ) =>
+      _lookup(k) == null ? null : parsed(k, parse, wanted);
+
+  /// The one of [values] whose [name] is the string field [k], as a marker
+  /// that says which kind of value an object holds is read. Otherwise a
+  /// [JsonFieldException] listing every name it could have been.
+  T oneOf<T extends Object>(
+    String k,
+    Iterable<T> values,
+    String Function(T) name,
+  ) {
+    final s = _lookup(k);
+    for (final v in values) {
+      if (name(v) == s) return v;
+    }
+    throw JsonFieldException(
+        k, 'one of ${[for (final v in values) '`${name(v)}`'].join(', ')}');
+  }
+
+  /// The nested object at [k] decoded by [fromJson]. A [JsonFieldException]
+  /// that [fromJson] throws names its field from here: `quote.text`, not
+  /// `text`.
+  T decoded<T>(String k, T Function(JsonObject) fromJson) {
+    final o = object(k);
+    try {
+      return fromJson(o);
+    } on JsonFieldException catch (e) {
+      throw JsonFieldException('$k.${e.field}', e.wanted);
+    }
+  }
+
+  T? decodedOrNull<T extends Object>(
+    String k,
+    T Function(JsonObject) fromJson,
+  ) =>
+      _lookup(k) == null ? null : decoded(k, fromJson);
+
+  /// Each object in the list at [k] decoded by [fromJson]. A
+  /// [JsonFieldException] that [fromJson] throws names its field from here:
+  /// `quotes[2].text`. The list refuses changes.
+  List<T> decodedList<T>(String k, T Function(JsonObject) fromJson) =>
+      List.unmodifiable([
+        for (final (i, o) in objects(k).indexed)
+          () {
+            try {
+              return fromJson(o);
+            } on JsonFieldException catch (e) {
+              throw JsonFieldException('$k[$i].${e.field}', e.wanted);
+            }
+          }(),
+      ]);
+
+  /// The field as a list, or a [JsonFieldException] saying it should have
+  /// been [wanted], so a reader of a list of something names the whole shape
+  /// whichever way the field is wrong.
+  List<Object?> _list(String k, String wanted) => switch (_lookup(k)) {
+        final List<Object?> l => l,
+        _ => throw JsonFieldException(k, wanted),
+      };
+}
+
+/// A [JsonObject] read inside [JsonObject.strictly], which notes every field
+/// it is asked for, even one that is absent, so that any field it was never
+/// asked for can be refused. It has the readers alone: no `keys`, no map, no
+/// way to look at a field without it being noted.
+///
+/// It is closed once its object has been checked, and a read after that
+/// throws a [StateError], since that read came too late to count.
+final class RecordingJsonReader with _JsonFieldReaders {
+  RecordingJsonReader._(this._json);
+
+  final JsonObject _json;
+  final _asked = <String>{};
+  var _closed = false;
+
+  void _note(String k) {
+    if (_closed) {
+      throw StateError(
+          '`$k` read after its object was checked: keep no reader past '
+          'the strictly that made it');
+    }
+    _asked.add(k);
+  }
+
+  @override
+  Object? _lookup(String k) {
+    _note(k);
+    return _json._fields[k];
+  }
+
+  @override
+  bool _contains(String k) {
+    _note(k);
+    return _json._fields.containsKey(k);
+  }
+}

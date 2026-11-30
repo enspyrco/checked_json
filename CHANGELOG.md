@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- New `JsonObject.strictly`: it runs a decoder with a `RecordingJsonReader`
+  that notes every field it is asked for, then refuses any field that was
+  never asked for, with a `JsonFieldException` naming it. A strict decoder no
+  longer names its fields twice, once to read them and once in a list of
+  allowed keys that nothing checks against the reads. An object with several
+  kinds reads its marker into an enum and switches on it. The reader closes
+  once its object is checked, and a later read is a `StateError`.
+- New readers on `JsonObject` and `RecordingJsonReader` alike: `parsed` and
+  `parsedOrNull` (a string field through a `parse`), `oneOf` (one of a fixed
+  set, refused with every name it could have been), and `decoded`,
+  `decodedOrNull` and `decodedList` (a nested object through its `fromJson`,
+  a refusal inside naming its whole path, `quote.text`).
+- The typed readers are written once and shared by `JsonObject` and
+  `RecordingJsonReader`, so the two read a field the same way.
+
 ## 0.4.2
 
 - `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` now refuses objects
