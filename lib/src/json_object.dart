@@ -35,13 +35,29 @@ part 'json_field_readers.dart';
 /// and `map is JsonObject` is false: the doors are the only way in.
 final class JsonObject extends UnmodifiableMapBase<String, Object?>
     with _JsonFieldReaders {
-  const JsonObject._(this._fields, this._depth);
+  const JsonObject._(this._fields, this._depth, [this._route = const []]);
 
   /// [fields], already frozen, as a [JsonObject] whose depth is measured.
   JsonObject._frozen(Map<String, Object?> fields)
       : this._(fields, 1 + _deepestValue(fields.values));
 
   final Map<String, Object?> _fields;
+
+  /// How the walk that handed out this object reached it (`quote`,
+  /// `quotes[2]`), so a refusal from one of its readers names the whole
+  /// path. Each read of a nested object wraps the same fields with its own
+  /// route; a stored object has none, since one object can sit at many
+  /// places, and storing one drops its route.
+  @override
+  final List<_Step> _route;
+
+  /// These fields, reached by [route].
+  JsonObject _reachedBy(List<_Step> route) =>
+      JsonObject._(_fields, _depth, List.unmodifiable(route));
+
+  /// These fields with no route, for storing inside another object.
+  JsonObject get _unrouted =>
+      _route.isEmpty ? this : JsonObject._(_fields, _depth);
 
   /// How many objects and lists deep this one goes, counting itself: `{}`
   /// is 1 and `{"a": [{}]}` is 3. Never more than [jsonObjectNestingLimit].
@@ -186,8 +202,8 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
     // rather than naming them.
     final unread = _fields.keys.where((k) => !r._asked.contains(k)).length;
     if (unread > 0) {
-      throw JsonFieldException._at(
-          const [], 'limited to the fields its decoder reads ($unread more)');
+      throw JsonFieldException._located(
+          _route, 'limited to the fields its decoder reads ($unread more)');
     }
     return built;
   }
@@ -289,15 +305,28 @@ final class JsonFieldException extends FormatException {
   JsonFieldException(String field, String wanted)
       : this._at([if (field.isNotEmpty) _Written(field)], wanted);
 
+  /// A refusal at [path], relative to the object being read when it was
+  /// made, so [_JsonFieldReaders.decoded] puts that object's route in front.
   JsonFieldException._at(List<_Step> path, String wanted)
-      : this._rendered(List.unmodifiable(path), _render(path), wanted);
+      : this._rendered(
+            List.unmodifiable(path), _render(path), wanted, false);
 
-  JsonFieldException._rendered(this._path, this.field, this.wanted)
+  /// A refusal at [path], already the whole route from where the walk
+  /// began, so no enclosing reader adds to it.
+  JsonFieldException._located(List<_Step> path, String wanted)
+      : this._rendered(List.unmodifiable(path), _render(path), wanted, true);
+
+  JsonFieldException._rendered(
+      this._path, this.field, this.wanted, this._isLocated)
       : super(field.isEmpty
             ? 'the object is not $wanted'
             : '`$field` is not $wanted');
 
   final List<_Step> _path;
+
+  /// Whether [_path] is the whole route, rather than relative to the object
+  /// the refusing code was handed.
+  final bool _isLocated;
 
   /// Where the field is, rendered from its path: a name the decoder asked
   /// for (`quote.text`), a list position (`quotes[2]`), or, inside a value
@@ -311,14 +340,12 @@ final class JsonFieldException extends FormatException {
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
 
-  /// This refusal, found inside the value at [prefix].
-  JsonFieldException _inside(List<_Step> prefix) =>
-      JsonFieldException._at([...prefix, ..._path], wanted);
+  /// This refusal, found inside the object reached by [route]: a located
+  /// refusal is already whole and is itself.
+  JsonFieldException _inside(List<_Step> route) => _isLocated
+      ? this
+      : JsonFieldException._located([...route, ..._path], wanted);
 }
-
-/// A refusal of the field the code named [k].
-JsonFieldException _refused(String k, String wanted) =>
-    JsonFieldException._at([_Named(k)], wanted);
 
 /// One step on the way to a refused field.
 sealed class _Step {
@@ -452,7 +479,7 @@ Object? _frozen(
       final num n when n.isFinite => n,
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
         throw _tooDeep(at),
-      final JsonObject o => o,
+      final JsonObject o => o._unrouted,
       Map<Object?, Object?>() ||
       List<Object?>() when above >= jsonObjectNestingLimit =>
         throw _tooDeep(at),

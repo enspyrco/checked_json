@@ -14,6 +14,13 @@ mixin _JsonFieldReaders {
   /// Whether [k] is present, even with a null value.
   bool _contains(String k);
 
+  /// How the walk reached the object being read; empty where it began.
+  List<_Step> get _route;
+
+  /// A refusal of the field the code named [k], on this object's route.
+  JsonFieldException _refused(String k, String wanted) =>
+      JsonFieldException._located([..._route, _Named(k)], wanted);
+
   /// Whether [k] is present, even with a null value.
   bool has(String k) => _contains(k);
 
@@ -52,7 +59,7 @@ mixin _JsonFieldReaders {
   /// its own fields are not recorded, so it is strict only if whatever reads
   /// it uses [JsonObject.strictly] too.
   JsonObject object(String k) => switch (_lookup(k)) {
-        final JsonObject o => o,
+        final JsonObject o => o._reachedBy([..._route, _Named(k)]),
         _ => throw _refused(k, 'an object'),
       };
   JsonObject? objectOrNull(String k) => _lookup(k) == null ? null : object(k);
@@ -69,8 +76,10 @@ mixin _JsonFieldReaders {
       _lookup(k) == null ? null : strings(k);
 
   List<JsonObject> objects(String k) => List.unmodifiable([
-        for (final x in _list(k, 'a list of objects'))
-          x is JsonObject ? x : throw _refused(k, 'a list of objects'),
+        for (final (i, x) in _list(k, 'a list of objects').indexed)
+          x is JsonObject
+              ? x._reachedBy([..._route, _Named(k), _Element(i)])
+              : throw _refused(k, 'a list of objects'),
       ]);
   List<JsonObject>? objectsOrNull(String k) =>
       _lookup(k) == null ? null : objects(k);
@@ -129,7 +138,7 @@ mixin _JsonFieldReaders {
     try {
       return fromJson(o);
     } on JsonFieldException catch (e) {
-      throw e._inside([_Named(k)]);
+      throw e._inside(o._route);
     }
   }
 
@@ -144,12 +153,12 @@ mixin _JsonFieldReaders {
   /// `quotes[2].text`. The list refuses changes.
   List<T> decodedList<T>(String k, T Function(JsonObject) fromJson) =>
       List.unmodifiable([
-        for (final (i, o) in objects(k).indexed)
+        for (final o in objects(k))
           () {
             try {
               return fromJson(o);
             } on JsonFieldException catch (e) {
-              throw e._inside([_Named(k), _Element(i)]);
+              throw e._inside(o._route);
             }
           }(),
       ]);
@@ -175,6 +184,9 @@ final class RecordingJsonReader with _JsonFieldReaders {
 
   final JsonObject _json;
   final _asked = <String>{};
+
+  @override
+  List<_Step> get _route => _json._route;
   var _closed = false;
 
   void _note(String k) {
