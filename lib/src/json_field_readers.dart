@@ -21,12 +21,17 @@ mixin _JsonFieldReaders on _Routed {
   JsonFieldException _refused(String k, String wanted) =>
       JsonFieldException._at([..._route, _Named(k)], wanted);
 
+  /// The field [k] as a [JsonValue] on its route, an absent one as
+  /// [JsonNull]. The typed readers below read through it, so each rule for
+  /// what a string, an integer or a parsed value is lives once, in the `as`
+  /// readers, and an absent field is refused as one of the wrong kind.
+  JsonValue _field(String k) => _valueAt(_lookup(k), [..._route, _Named(k)]);
+
   /// The field as a [JsonValue], to read with its `as` readers or to pass
   /// on as a value already decoded. A field present as null is [JsonNull];
   /// an absent one is refused.
-  JsonValue value(String k) => _contains(k)
-      ? _valueAt(_lookup(k), [..._route, _Named(k)])
-      : throw _refused(k, 'present');
+  JsonValue value(String k) =>
+      _contains(k) ? _field(k) : throw _refused(k, 'present');
   JsonValue? valueOrNull(String k) => _lookup(k) == null ? null : value(k);
 
   /// Whether [k] is present, even with a null value.
@@ -37,39 +42,26 @@ mixin _JsonFieldReaders on _Routed {
   /// inside is a [JsonObject], and a list refuses changes.
   Object? raw(String k) => _lookup(k);
 
-  String string(String k) => switch (_lookup(k)) {
-        final String s => s,
-        _ => throw _refused(k, 'a string'),
-      };
+  String string(String k) => _field(k).asString();
   String? stringOrNull(String k) => _lookup(k) == null ? null : string(k);
 
   /// A whole number, as [wholeNumber] reads one.
-  int integer(String k) =>
-      wholeNumber(_lookup(k)) ?? (throw _refused(k, 'an integer'));
+  int integer(String k) => _field(k).asInteger();
   int? integerOrNull(String k) => _lookup(k) == null ? null : integer(k);
 
   /// Any finite number, `3` or `3.5`. JSON has no infinity, but a literal
   /// too large for a double (`1e400`) decodes as one, and `toInt` throws on
   /// it.
-  num number(String k) => switch (_lookup(k)) {
-        final num n when n.isFinite => n,
-        _ => throw _refused(k, 'a finite number'),
-      };
+  num number(String k) => _field(k).asNumber();
   num? numberOrNull(String k) => _lookup(k) == null ? null : number(k);
 
-  bool boolean(String k) => switch (_lookup(k)) {
-        final bool b => b,
-        _ => throw _refused(k, 'true or false'),
-      };
+  bool boolean(String k) => _field(k).asBoolean();
   bool? booleanOrNull(String k) => _lookup(k) == null ? null : boolean(k);
 
   /// The nested object, a plain [JsonObject]: inside a [JsonObject.strictly]
   /// its own fields are not recorded, so it is strict only if whatever reads
   /// it uses [JsonObject.strictly] too.
-  JsonObject object(String k) => switch (_lookup(k)) {
-        final JsonObject o => o._reachedBy([..._route, _Named(k)]),
-        _ => throw _refused(k, 'an object'),
-      };
+  JsonObject object(String k) => _field(k).asObject();
   JsonObject? objectOrNull(String k) => _lookup(k) == null ? null : object(k);
 
   /// The field's list itself, which refuses changes.
@@ -102,18 +94,8 @@ mixin _JsonFieldReaders on _Routed {
     String k,
     T? Function(String) parse,
     String wanted,
-  ) {
-    final T? value;
-    try {
-      value = switch (_lookup(k)) {
-        final String s => parse(s),
-        _ => null,
-      };
-    } on FormatException {
-      throw _refused(k, wanted);
-    }
-    return value ?? (throw _refused(k, wanted));
-  }
+  ) =>
+      _field(k).asParsed(parse, wanted);
 
   T? parsedOrNull<T extends Object>(
     String k,
@@ -215,6 +197,12 @@ final class RecordingJsonReader with _Routed, _JsonFieldReaders {
 
   @override
   Iterable<MapEntry<String, Object?>> _allFields() {
+    // Checked here as well as per key, so a read of an empty object after
+    // the check is refused too.
+    if (_closed) {
+      throw StateError('every field read after its object was checked: keep '
+          'no reader past the strictly that made it');
+    }
     for (final k in _json._fields.keys) {
       _note(k);
     }

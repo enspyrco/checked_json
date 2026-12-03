@@ -106,6 +106,13 @@ void main() {
       });
       expect(() => kept.integer('a'), throwsStateError);
       expect(() => kept.has('a'), throwsStateError);
+      expect(() => kept.decodedFields((v) => v), throwsStateError);
+    });
+
+    test('a reader kept past its strictly refuses to read an empty object', () {
+      late RecordingJsonReader kept;
+      JsonObject.empty.strictly((r) => kept = r);
+      expect(() => kept.decodedFields((v) => v), throwsStateError);
     });
 
     test('a reader is closed when its builder throws', () {

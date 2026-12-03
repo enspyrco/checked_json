@@ -126,6 +126,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
 
   /// One object with the fields of each of [parts], in order: a later part's
   /// field takes the place of an earlier one's.
+  ///
+  /// It is reached by no one read, so a refusal from its readers names a
+  /// field from the merged object itself.
   factory JsonObject.merge(Iterable<JsonObject> parts) => JsonObject._frozen(
       Map.unmodifiable({for (final p in parts) ...p._fields}));
 
@@ -234,18 +237,22 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// This object with [more] laid over it: a new field is added after the
   /// existing ones, and one already present takes the new value in place.
   /// [more] is copied as [JsonObject.of] copies a map.
+  ///
+  /// It keeps this object's route, since it is this object changed, so its
+  /// refusals still name the whole path.
   JsonObject withFields(Map<String, Object?> more) =>
       JsonObject._frozen(Map.unmodifiable(
-          {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}));
+              {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}))
+          ._reachedBy(_route);
 
   /// This object without the fields named in [keys]. A name that is absent
-  /// is passed over.
+  /// is passed over. It keeps this object's route, as [withFields] does.
   JsonObject without(Iterable<String> keys) {
     final drop = keys.toSet();
     return JsonObject._frozen(Map.unmodifiable({
       for (final MapEntry(:key, :value) in _fields.entries)
         if (!drop.contains(key)) key: value,
-    }));
+    }))._reachedBy(_route);
   }
 
   /// A [MutableJsonObject] holding these fields, to change and then turn

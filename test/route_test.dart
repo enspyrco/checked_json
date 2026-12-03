@@ -87,12 +87,21 @@ void main() {
           'l': [meta]
         }),
       ]) {
-        final m = built['m'] ??
-            (built['l']! as List<Object?>)
-                .single; // cast-ok: test fixture built above
-        expect(refusedAt(() => (m! as JsonObject).string('name')),
-            'name'); // cast-ok: test fixture built above
+        // cast-ok: test fixture built above, a list when 'm' is absent
+        final m = built['m'] ?? (built['l']! as List<Object?>).single;
+        // cast-ok: test fixture built above, an object
+        final o = m! as JsonObject;
+        expect(refusedAt(() => o.string('name')), 'name');
       }
+    });
+
+    test('withFields and without keep the route of the object they change', () {
+      final meta = json.object('meta');
+      expect(refusedAt(() => meta.withFields({'x': 1}).string('name')),
+          'meta.name');
+      expect(
+          refusedAt(() => meta.without({'inner'}).string('name')), 'meta.name');
+      expect(refusedAt(() => JsonObject.merge([meta]).string('name')), 'name');
     });
 
     test('equality ignores the route', () {
