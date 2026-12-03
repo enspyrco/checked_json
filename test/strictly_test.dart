@@ -170,6 +170,21 @@ void main() {
       );
     });
 
+    test('oneOf names every value of one it can walk only once', () {
+      Iterable<Case> once() sync* {
+        yield* Case.values;
+      }
+
+      final values = once().iterator;
+      final single = Iterable.generate(
+          Case.values.length, (_) => (values..moveNext()).current);
+      expect(
+        () => json.oneOf('n', single, (c) => c.name),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => e.wanted, 'wanted', 'one of `edited`, `deleted`')),
+      );
+    });
+
     test('decodedList names the element a refusal is in', () {
       expect(() => json.decodedList('quotes', Quote.fromJson),
           refusing('quotes[1]'));

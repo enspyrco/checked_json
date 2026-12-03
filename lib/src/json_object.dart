@@ -242,7 +242,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// refusals still name the whole path.
   JsonObject withFields(Map<String, Object?> more) =>
       JsonObject._frozen(Map.unmodifiable(
-              {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}))
+              {..._fields, ..._frozenFields(more, _FieldsNamedBy.key, _route)}))
           ._reachedBy(_route);
 
   /// This object without the fields named in [keys]. A name that is absent
@@ -256,7 +256,8 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   }
 
   /// A [MutableJsonObject] holding these fields, to change and then turn
-  /// back into a [JsonObject].
+  /// back into a [JsonObject]. That is a new object built field by field, so
+  /// it has no route, unlike [withFields] and [without].
   MutableJsonObject toMutable() => MutableJsonObject(this);
 
   /// This object, for a parameter declared as a [Map], as some other
@@ -516,14 +517,15 @@ enum _FieldsNamedBy {
 }
 
 /// [fields] copied for a [JsonObject]: each value as [_frozen] makes it,
-/// one level inside the object being made.
+/// one level inside the object being made, which was reached by [route].
 Map<String, Object?> _frozenFields(
   Map<String, Object?> fields,
-  _FieldsNamedBy by,
-) =>
+  _FieldsNamedBy by, [
+  List<_Step> route = const [],
+]) =>
     Map.unmodifiable({
       for (final (i, MapEntry(:key, :value)) in fields.entries.indexed)
-        key: _frozen(value, [by.step(key, i)], 1, by),
+        key: _frozen(value, [...route, by.step(key, i)], 1, by),
     });
 
 /// [value], found at [at] with [above] objects and lists around it, copied

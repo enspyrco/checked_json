@@ -117,11 +117,14 @@ mixin _JsonFieldReaders on _Routed {
     String Function(T) name,
   ) {
     final s = _lookup(k);
-    for (final v in values) {
+    // Read once: an Iterable that can be walked only once would otherwise
+    // be spent before the refusal lists the names.
+    final all = values.toList();
+    for (final v in all) {
       if (name(v) == s) return v;
     }
     throw _refused(
-        k, 'one of ${[for (final v in values) '`${name(v)}`'].join(', ')}');
+        k, 'one of ${[for (final v in all) '`${name(v)}`'].join(', ')}');
   }
 
   /// The nested object at [k] decoded by [fromJson], which is handed it as
@@ -217,9 +220,10 @@ final class RecordingJsonReader with _Routed, _JsonFieldReaders {
 
   void _note(String k) {
     if (_closed) {
+      // Written as a path is, quoted if need be, so it is one line.
       throw StateError(
-          '`$k` read after its object was checked: keep no reader past '
-          'the strictly that made it');
+          '`${FieldPath._([_Named(k)])}` read after its object was checked: '
+          'keep no reader past the strictly that made it');
     }
     _asked.add(k);
   }

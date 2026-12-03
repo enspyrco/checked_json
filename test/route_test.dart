@@ -109,6 +109,11 @@ void main() {
       expect(
           refusedAt(() => meta.without({'inner'}).string('name')), 'meta.name');
       expect(refusedAt(() => JsonObject.merge([meta]).string('name')), 'name');
+      expect(
+          refusedAt(() => meta.withFields({
+                'createdAt': {'at': DateTime.utc(2026)},
+              })),
+          'meta.createdAt.at');
     });
 
     test('equality ignores the route', () {

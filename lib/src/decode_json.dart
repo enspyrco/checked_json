@@ -51,14 +51,7 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
   // Before jsonDecode, since a web build's jsonDecode walks nested lists by
   // recursion and would run out of stack before any later check.
   _refuseDeepNesting(text);
-  final Object? value;
-  try {
-    value = jsonDecode(text);
-  } on FormatException catch (e) {
-    // Neither its source nor its message is passed on: a web build's message
-    // is the browser's, which quotes the text.
-    throw FormatException('not JSON text', null, e.offset);
-  }
+  final value = _decodeQuietly(text);
   final quote = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
     integerFieldsAsStrings,
@@ -75,7 +68,19 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
     from = end;
   }
   quoted.write(text.substring(from));
-  return jsonDecode(quoted.toString());
+  return _decodeQuietly(quoted.toString());
+}
+
+/// [text] decoded by `jsonDecode`, or a [FormatException] that repeats none
+/// of it. Every decode here goes through this, so none can pass the text on:
+/// not as `source`, and not in a web build's message, which is the
+/// browser's and quotes the text.
+Object? _decodeQuietly(String text) {
+  try {
+    return jsonDecode(text);
+  } on FormatException catch (e) {
+    throw FormatException('not JSON text', null, e.offset);
+  }
 }
 
 /// Throws a [FormatException] where [text] opens an object or list more than
