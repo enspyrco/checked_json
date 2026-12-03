@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'decode_json.dart';
 
 part 'json_field_readers.dart';
+part 'json_value.dart';
 
 /// A JSON object: string keys, JSON values, read through the readers below.
 /// Holding one means the shape was checked, so nothing downstream checks it
@@ -33,8 +34,14 @@ part 'json_field_readers.dart';
 ///
 /// A map is never a [JsonObject] at runtime, so `map as JsonObject` throws
 /// and `map is JsonObject` is false: the doors are the only way in.
+///
+/// It is one kind of [JsonValue]. One handed out by a read ([object],
+/// [objects], [JsonValue.asObject]) knows how the read reached it ([path]),
+/// so its readers' refusals name the whole path: `json.object('meta')
+/// .string('name')` refuses as `meta.name`.
 final class JsonObject extends UnmodifiableMapBase<String, Object?>
-    with _JsonFieldReaders {
+    with _Routed, _JsonFieldReaders, _ValueReaders
+    implements JsonValue {
   const JsonObject._(this._fields, this._depth, [this._route = const []]);
 
   /// [fields], already frozen, as a [JsonObject] whose depth is measured.
@@ -43,13 +50,19 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
 
   final Map<String, Object?> _fields;
 
-  /// How the walk that handed out this object reached it (`quote`,
-  /// `quotes[2]`), so a refusal from one of its readers names the whole
-  /// path. Each read of a nested object wraps the same fields with its own
-  /// route; a stored object has none, since one object can sit at many
-  /// places, and storing one drops its route.
+  /// How the read that handed out this object reached it. Each read of a
+  /// nested object wraps the same fields with its own route; a stored object
+  /// has none, since one object can sit at many places, and storing one
+  /// drops its route.
   @override
   final List<_Step> _route;
+
+  @override
+  Object? get _held => this;
+
+  /// This object, which `jsonEncode` writes as the map it is.
+  @override
+  Map<String, Object?> toJson() => this;
 
   /// These fields, reached by [route].
   JsonObject _reachedBy(List<_Step> route) =>
@@ -202,16 +215,21 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
     // rather than naming them.
     final unread = _fields.keys.where((k) => !r._asked.contains(k)).length;
     if (unread > 0) {
-      throw JsonFieldException._located(
+      throw JsonFieldException._at(
           _route, 'limited to the fields its decoder reads ($unread more)');
     }
     return built;
   }
 
   /// The field names, for an object used as a dictionary, whose keys are
-  /// data rather than names the code knows. Read each value with a reader.
+  /// data rather than names the code knows. To read its values, use
+  /// [decodedFields], whose refusals name a field by position: a reader
+  /// handed one of these keys names it.
   @override
   Iterable<String> get keys => _fields.keys;
+
+  @override
+  Iterable<MapEntry<String, Object?>> _allFields() => _fields.entries;
 
   /// This object with [more] laid over it: a new field is added after the
   /// existing ones, and one already present takes the new value in place.
@@ -294,60 +312,92 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 /// wants to tell "this field is wrong" apart from any other failure catches
 /// this type alone.
 ///
-/// It repeats only what the decoding code wrote: [field] is built from the
-/// names the code asked for and from positions, and no value or text
-/// appears in it or the message. A name the code asked for is whatever it
-/// passed, so a dictionary read over the sender's keys (`table.number(k)`)
-/// names that key.
+/// It repeats only what code wrote: [field] is built from the names the code
+/// asked for and from positions, and no value or text appears in it or the
+/// message. A name the code asked for is whatever it passed, so code that
+/// reads a field by a key it took from the data (`table.number(k)`) names
+/// that key; [JsonObject.decodedFields] reads such an object by position
+/// instead.
+///
+/// Its path is the whole way from where the read began, since every value a
+/// read hands out carries the way it was reached ([JsonValue.path]), so no
+/// code around it adds to the path afterwards.
 final class JsonFieldException extends FormatException {
-  /// A refusal of the field at [field], a path the calling code wrote
-  /// (`inputs.$key`); an empty one means the object itself.
-  JsonFieldException(String field, String wanted)
-      : this._at([if (field.isNotEmpty) _Written(field)], wanted);
+  /// A refusal of the field at [where], saying it should have been
+  /// [wanted]. Build [where] from the value being read, so it names the
+  /// whole path: `JsonFieldException.at(json.path.named('author'), 'an
+  /// actor id')`. A typed read whose `parse` returns null is simpler as
+  /// [JsonObject.parsed], which refuses for you.
+  JsonFieldException.at(FieldPath where, String wanted)
+      : this._at(where._steps, wanted);
 
-  /// A refusal at [path], relative to the object being read when it was
-  /// made, so [_JsonFieldReaders.decoded] puts that object's route in front.
   JsonFieldException._at(List<_Step> path, String wanted)
-      : this._rendered(
-            List.unmodifiable(path), _render(path), wanted, false);
+      : this._rendered(List.unmodifiable(path), _render(path), wanted);
 
-  /// A refusal at [path], already the whole route from where the walk
-  /// began, so no enclosing reader adds to it.
-  JsonFieldException._located(List<_Step> path, String wanted)
-      : this._rendered(List.unmodifiable(path), _render(path), wanted, true);
-
-  JsonFieldException._rendered(
-      this._path, this.field, this.wanted, this._isLocated)
+  JsonFieldException._rendered(this._path, this.field, this.wanted)
       : super(field.isEmpty
-            ? 'the object is not $wanted'
+            ? 'the value is not $wanted'
             : '`$field` is not $wanted');
 
   final List<_Step> _path;
 
-  /// Whether [_path] is the whole route, rather than relative to the object
-  /// the refusing code was handed.
-  final bool _isLocated;
+  /// Where the field is, as steps, for code that groups, labels or tests
+  /// refusals by where they are.
+  FieldPath get path => FieldPath._(_path);
 
   /// Where the field is, rendered from its path: a name the decoder asked
   /// for (`quote.text`), a list position (`quotes[2]`), or, inside a value
   /// the code did not read by name, a field's position among its object's
   /// fields (`{3}`). A name of anything but letters, digits, `_`, `-` and
   /// `$` is written quoted (`""`, `"a.b"`), with everything outside
-  /// printable ASCII escaped, so empty means only the object itself and a
-  /// path is always one line.
+  /// printable ASCII escaped, so empty means only the value the read began
+  /// at and a path is always one line.
   final String field;
 
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
-
-  /// This refusal, found inside the object reached by [route]: a located
-  /// refusal is already whole and is itself.
-  JsonFieldException _inside(List<_Step> route) => _isLocated
-      ? this
-      : JsonFieldException._located([...route, ..._path], wanted);
 }
 
-/// One step on the way to a refused field.
+/// Where a value is, from where the read began: `quote.text`, `quotes[2]`,
+/// `table{3}.name`.
+///
+/// There is no empty one to start from. Each comes from a value's own
+/// [JsonValue.path] (or a [JsonObject]'s), which already holds the way the
+/// read reached it, so a path built for a refusal cannot leave that out.
+final class FieldPath {
+  const FieldPath._(this._steps);
+
+  final List<_Step> _steps;
+
+  /// The field the code names [name], inside this one.
+  FieldPath named(String name) => FieldPath._([..._steps, _Named(name)]);
+
+  /// The list element at [index], inside this one.
+  FieldPath element(int index) => FieldPath._([..._steps, _Element(index)]);
+
+  /// The field at [index] among the fields of this object, for one whose
+  /// keys are data, counted in the order they were decoded.
+  FieldPath position(int index) => FieldPath._([..._steps, _Positioned(index)]);
+
+  /// Whether this is where the read began.
+  bool get isEmpty => _steps.isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FieldPath &&
+      other._steps.length == _steps.length &&
+      [for (var i = 0; i < _steps.length; i++) i]
+          .every((i) => _steps[i] == other._steps[i]);
+
+  @override
+  int get hashCode => Object.hashAll(_steps);
+
+  /// The path as [JsonFieldException.field] writes it.
+  @override
+  String toString() => _render(_steps);
+}
+
+/// One step on the way to a value.
 sealed class _Step {
   const _Step();
 }
@@ -356,25 +406,38 @@ sealed class _Step {
 final class _Named extends _Step {
   const _Named(this.name);
   final String name;
+
+  @override
+  bool operator ==(Object other) => other is _Named && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(_Named, name);
 }
 
 /// An element of a list, by index.
 final class _Element extends _Step {
   const _Element(this.index);
   final int index;
+
+  @override
+  bool operator ==(Object other) => other is _Element && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(_Element, index);
 }
 
 /// A field by its position among its object's fields, for an object whose
-/// keys are the sender's.
+/// keys are data.
 final class _Positioned extends _Step {
   const _Positioned(this.index);
   final int index;
-}
 
-/// A path code outside this package wrote, kept as written.
-final class _Written extends _Step {
-  const _Written(this.text);
-  final String text;
+  @override
+  bool operator ==(Object other) =>
+      other is _Positioned && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(_Positioned, index);
 }
 
 /// [path] as one string: `quote.text`, `quotes[2]`, `{1}[0]`.
@@ -385,9 +448,6 @@ String _render(List<_Step> path) {
       case _Named(:final name):
         if (out.isNotEmpty) out.write('.');
         out.write(_plainName.hasMatch(name) ? name : _quoted(name));
-      case _Written(:final text):
-        if (out.isNotEmpty) out.write('.');
-        out.write(text);
       case _Element(:final index):
         out.write('[$index]');
       case _Positioned(:final index):
@@ -480,6 +540,9 @@ Object? _frozen(
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
         throw _tooDeep(at),
       final JsonObject o => o._unrouted,
+      // Any other value a read handed out is stored as the plain value it
+      // holds, with no route.
+      final JsonValue v => _frozen(v.toJson(), at, above, by),
       Map<Object?, Object?>() ||
       List<Object?>() when above >= jsonObjectNestingLimit =>
         throw _tooDeep(at),

@@ -63,7 +63,7 @@ void main() {
             .having(
                 (e) => e.message,
                 'message',
-                'the object is not limited to the fields its decoder reads '
+                'the value is not limited to the fields its decoder reads '
                     '(1 more)')),
       );
     });

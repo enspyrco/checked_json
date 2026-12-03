@@ -22,8 +22,7 @@ void main() {
 
     test('through several', () {
       expect(
-          refusedAt(
-              () => json.object('meta').object('inner').string('deep')),
+          refusedAt(() => json.object('meta').object('inner').string('deep')),
           'meta.inner.deep');
     });
 
@@ -35,9 +34,8 @@ void main() {
     test('through decoded inside a chained read, without naming a step twice',
         () {
       expect(
-          refusedAt(() => json
-              .object('meta')
-              .decoded('inner', (o) => o.string('deep'))),
+          refusedAt(() =>
+              json.object('meta').decoded('inner', (o) => o.string('deep'))),
           'meta.inner.deep');
     });
 
@@ -52,14 +50,17 @@ void main() {
               .object('meta')
               .strictly((r) => r.object('inner').string('deep'))),
           'meta.inner.deep');
-      expect(refusedAt(() => json.object('meta').strictly((r) => r.raw('name'))),
+      expect(
+          refusedAt(() => json.object('meta').strictly((r) => r.raw('name'))),
           'meta');
     });
 
-    test('and a refusal the caller writes is placed under the route', () {
+    test('and a refusal the caller builds from the value it was handed', () {
       expect(
           refusedAt(() => json.object('meta').decoded(
-              'inner', (o) => throw JsonFieldException('why', 'a reason'))),
+              'inner',
+              (o) => throw JsonFieldException.at(
+                  o.path.named('why'), 'a reason'))),
           'meta.inner.why');
     });
   });
@@ -86,8 +87,11 @@ void main() {
           'l': [meta]
         }),
       ]) {
-        final m = built['m'] ?? (built['l']! as List<Object?>).single; // cast-ok: test fixture built above
-        expect(refusedAt(() => (m! as JsonObject).string('name')), 'name'); // cast-ok: test fixture built above
+        final m = built['m'] ??
+            (built['l']! as List<Object?>)
+                .single; // cast-ok: test fixture built above
+        expect(refusedAt(() => (m! as JsonObject).string('name')),
+            'name'); // cast-ok: test fixture built above
       }
     });
 

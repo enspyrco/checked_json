@@ -1,8 +1,49 @@
 # Changelog
 
-## 0.5.1
+## 0.6.0
 
-- Refusals no longer repeat what the sender wrote. Until now, `strictly`
+Breaking. It also carries the refusal changes once planned as 0.5.1, listed
+after these.
+
+- A refusal names the whole path, however the code reached the field. Every
+  value a read hands out (`object`, `objects`, `value`, a `JsonValue`'s `as`
+  readers, a `JsonList` element) knows how the read reached it, so
+  `json.object('meta').string('name')` refuses as `meta.name`, where it used
+  to say `name`. Code that put the path in front of a refusal by hand, by
+  catching it and building a new one from `e.field`, now writes the path
+  twice: delete it.
+- `JsonFieldException(String field, String wanted)` is removed. Build one with
+  `JsonFieldException.at(FieldPath, wanted)`, from the path of the value
+  being read: `JsonFieldException.at(json.path.named('author'), 'an actor
+  id')`. The common `T.parse(json.string(k)) ?? (throw JsonFieldException(k,
+  w))` is `json.parsed(k, T.parse, w)`.
+- `FieldPath`, public: `named`, `element` and `position`, equal by its steps.
+  One comes only from a value's `path`, never from nothing, so it can't leave
+  out the way the read came. `JsonFieldException.path` gives a refusal's.
+- `decoded` and `decodedList` no longer catch a refusal and put a path in
+  front: the object they hand `fromJson` already knows where it is. A
+  refusal from building another object inside `fromJson` (`JsonObject.of`
+  with a `DateTime`) is no longer placed under the field being decoded.
+- `JsonValue`, sealed, for any decoded JSON value: `JsonObject` (now one of
+  its cases), `JsonList`, `JsonString`, `JsonNumber`, `JsonBoolean`,
+  `JsonNull`. Doors: `JsonValue.decode(text)`, refusing what
+  `JsonObject.decode` refuses, and `JsonValue.parse(value)`, which refuses a
+  value that is not JSON rather than returning null. Readers: `asString`,
+  `asInteger`, `asNumber`, `asBoolean`, `asObject`, `asList`, `asParsed`.
+  `jsonEncode` writes each as the JSON it came from. `JsonList` is an
+  `Iterable<JsonValue>`, not a `List`.
+- `value(k)` and `valueOrNull(k)` read a field as a `JsonValue`.
+- `decodedFields(read)` reads an object used as a dictionary by position:
+  a refusal names `table{3}.name`, never the sender's key, and each key comes
+  back beside its value with the `FieldPath` to refuse it by.
+- An object a read hands out is a fresh wrapper of the same fields, equal to
+  the stored one but not `identical`. Storing one drops its path.
+- A refusal of the value a read began at says "the value is not …", where it
+  said "the object is not …".
+
+### Refusals no longer repeat what the sender wrote
+
+- Until now, `strictly`
   named an unread field by its key; a key named twice was quoted; `parse`
   named a nested field by the sender's keys; every refusal of wire text,
   `jsonDecode`'s own included, carried the whole text as its `source`, which
@@ -20,9 +61,9 @@
   - A reader still names the key it is given, so a dictionary read
     (`table.number(k)` over the sender's keys) can name a sender's key. The
     README says how to read one without.
-  - `JsonFieldException.field` may now be empty, meaning the object itself,
-    and only that: a name of anything but letters, digits, `_`, `-` and `$`
-    is written quoted (`""`, `"a.b"`), with a line break or any other
+  - `JsonFieldException.field` may now be empty, meaning the value the read
+    began at, and only that: a name of anything but letters, digits, `_`,
+    `-` and `$` is written quoted (`""`, `"a.b"`), with a line break or any other
     character outside printable ASCII escaped, so a path reads one way and
     cannot rewrite a log line.
 - `JsonObject.decode` refuses a number too large for a double (`1e400`),

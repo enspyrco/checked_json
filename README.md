@@ -16,6 +16,17 @@ user.integerOrNull('born');  // null: absent
 user.integer('name');        // throws JsonFieldException: `name` is not an integer
 ```
 
+Every value a read hands out knows how the read reached it, so a refusal
+names the whole path however the code got there:
+
+```dart
+final doc = JsonObject.decode('{"meta": {"name": 7}}');
+doc.object('meta').string('name');  // `meta.name` is not a string
+```
+
+Any JSON value, not only an object, is a `JsonValue`: a sealed type whose six
+cases a `switch` must cover, for a function that takes a value already decoded.
+
 ## The doors in
 
 The map inside a `JsonObject` is private, so code outside the library cannot
@@ -46,7 +57,11 @@ it:
   any kind decode it with
   `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text)` rather than
   `jsonDecode`.
-- `object(k)` and `objects(k)` for an object nested in another.
+- `JsonValue.decode(text)` and `JsonValue.parse(value)` are the same two doors
+  for a value of any kind. `JsonValue.parse` refuses a value that is not JSON
+  (a `DateTime`) with a `JsonFieldException`, and names a field inside by
+  position, never by its key.
+- `object(k)`, `objects(k)` and `value(k)` for a value nested in another.
 - `JsonObject.of(map)` for an object you build yourself, for a `toJson`. It
   copies the map all the way down, and refuses (naming where) any value
   `jsonEncode` couldn't write: a `DateTime`, `NaN`, a key that is not a
@@ -68,12 +83,43 @@ an absent one, and `raw(k)` gives a field as it was decoded.
 A few readers take a decoder's usual next step:
 
 - `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
-  returns null for an invalid string, refusing as `wanted` what it refuses.
+  returns null or throws a `FormatException` for an invalid string, refusing
+  as `wanted` what it refuses. It replaces the hand-written
+  `Id.parse(json.string(k)) ?? (throw ...)`.
 - `oneOf(k, Case.values, (c) => c.wireName)` reads the field that names one
   of a fixed set, and its refusal lists every name it could have been.
 - `decoded(k, Quote.fromJson)` and `decodedList(k, Quote.fromJson)` decode a
-  nested object, or each in a list, and a refusal inside names its whole
-  path: `quote.text`, `quotes[2].text`.
+  nested object, or each in a list. The object handed to `fromJson` knows
+  where it is, so a refusal inside names its whole path: `quote.text`,
+  `quotes[2].text`.
+- `decodedFields(read)` reads an object used as a dictionary, whose keys are
+  data; see below.
+
+## Any JSON value
+
+`value(k)` gives a field as a `JsonValue`, and `JsonValue.decode` reads wire
+text of any kind into one. Its cases are `JsonObject`, `JsonList`,
+`JsonString`, `JsonNumber`, `JsonBoolean` and `JsonNull`, so a switch over one
+is checked whole by the compiler:
+
+```dart
+String describe(JsonValue v) => switch (v) {
+      JsonObject(:final length) => 'an object of $length',
+      JsonList(:final length) => 'a list of $length',
+      JsonString(:final value) => 'the text $value',
+      JsonNumber(:final value) => 'the number $value',
+      JsonBoolean(:final value) => '$value',
+      JsonNull() => 'null',
+    };
+```
+
+Or read it as the kind you expect, refused otherwise: `asString()`,
+`asInteger()`, `asNumber()`, `asBoolean()`, `asObject()`, `asList()` and
+`asParsed(Id.parse, 'an id')`. A `JsonList` hands out each element as a
+`JsonValue` that knows its place (`items[2]`). It is not a Dart `List`, so an
+element can't be tested with `is String` by mistake. `jsonEncode` writes every
+kind as the JSON it came from, and two values are equal when their contents
+are, wherever each was read from.
 
 ## Accepting only the fields a decoder reads
 
@@ -114,20 +160,33 @@ wrote. A `JsonFieldException` names a field the decoder asked for
 read by name, a field's position among its object's fields (`{1}[0]`). A
 name of anything but letters, digits, `_`, `-` and `$` is written quoted
 (`""`, `"a.b"`), with a line break or any other character outside printable
-ASCII escaped, so a path is one line and an empty `field` means the object
-itself. An
-unread field under `strictly` is counted, not named: "`quote` is not limited
-to the fields its decoder reads (1 more)". No `FormatException` from
+ASCII escaped, so a path is one line and an empty `field` means the value the
+read began at. An unread field under `strictly` is counted, not named:
+"`quote` is not limited to the fields its decoder reads (1 more)". No
+`FormatException` from
 checked_json carries the text as its `source`, which `toString` would print,
 and text that isn't JSON is refused in checked_json's own words, not the
 platform's (a browser's `JSON.parse` quotes the text). A `parse` given to
 `parsed` that throws, as `int.parse` does, is refused the same way.
 
+A path is always whole, from where the read began. A refusal your own code
+raises is built from the value it was handed, whose `path` already holds the
+way there, so it can't leave that out:
+
+```dart
+throw JsonFieldException.at(json.path.named('author'), 'an actor id');
+```
+
+There is no other way to make a `FieldPath`, and no code around a read adds to
+a refusal's path afterwards, so a path is never left out or written twice.
+`e.path` gives the steps, equal by value, for code that groups or tests
+refusals by where they are.
+
 Three things a refusal can still name, because the code handed them over:
 
-- The key passed to a reader. For an object used as a dictionary, whose keys
-  are the sender's, `table.number(k)` names `k`; read such values with
-  `raw(k)` and a pattern if the refusal will be logged.
+- The key passed to a reader, or to `FieldPath.named`. For an object used as
+  a dictionary, whose keys are the sender's, `table.number(k)` names `k`;
+  read one with `decodedFields` instead.
 - The keys of a map passed to `of`, `withFields` or `MutableJsonObject`,
   which are for objects our own code builds (`createdAt is not a JSON
   value`). A value from outside goes through `parse`.
@@ -146,12 +205,27 @@ final request = JsonObject.merge([common, if (effort != null) effort]);
 final plain = streaming.without({'stream'});            // fields dropped
 ```
 
-For an object used as a dictionary, whose keys are data rather than names the
-code knows, `keys` gives the names and a reader reads each value:
+## An object used as a dictionary
+
+When an object's keys are data (a table keyed by address or by sign-in name)
+rather than names the code knows, `decodedFields` reads each value by its
+position, so a refusal names `prices{3}` and never the sender's key. Each key
+comes back beside what was made of its value, with `where` to refuse the key
+by if it doesn't parse:
 
 ```dart
-final prices = {for (final m in table.keys) m: table.number(m)};
+final prices = {
+  for (final (:where, :key, :value)
+      in table.decodedFields((v) => v.asNumber()))
+    (Model.parse(key) ?? (throw JsonFieldException.at(where, 'a model'))):
+        value,
+};
 ```
+
+A position counts fields in the order they were decoded, so it says where a
+field is in this text, not which field it is. Two keys that parse to the same
+thing are the caller's to refuse, by their two positions. Inside `strictly`,
+`decodedFields` counts every field as read.
 
 `jsonEncode` writes a `JsonObject` as it is, so encoding needs no map. A `JsonObject` is
 itself a read-only `Map`, so it can be passed where some other package's API
@@ -184,6 +258,12 @@ you're meant to catch, not a programming bug. Code that already catches
   `JsonObject` never equals a plain map with the same fields. A
   `MutableJsonObject` compares by identity, since it can change after it is
   put in a set.
+- **A read hands out a fresh value each time.** `object(k)` wraps the same
+  fields with the way it was reached, so two reads of one field are equal but
+  not `identical`. Storing a value a read handed out (`of`, `withFields`,
+  `MutableJsonObject`) drops that, since one object can sit at many places.
+  `raw(k)`, `list(k)` and `obj['k']` give the values as stored, which know no
+  path; read through `value(k)` to keep it.
 - **`parse` matches the map's runtime type.** `jsonDecode` always makes a
   string-keyed map, so its output is fine. A `Map<dynamic, dynamic>`, as YAML
   and Flutter platform channels deliver one, gives null even when every key is

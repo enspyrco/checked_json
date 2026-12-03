@@ -32,7 +32,7 @@ void main() {
         () => JsonObject.decode('{"x": 1}').strictly((r) => r.has('a')),
         throwsA(isA<JsonFieldException>()
             .having((e) => e.field, 'field', '')
-            .having((e) => e.message, 'message', startsWith('the object '))),
+            .having((e) => e.message, 'message', startsWith('the value '))),
       );
     });
   });
@@ -48,15 +48,17 @@ void main() {
     );
   });
 
-  test('a path the calling code wrote is kept, inside the one it is in', () {
+  test('a path the calling code builds from a value names the whole path', () {
     expect(
       () => JsonObject.decode('{"q": {}}').decoded(
-          'q', (o) => throw JsonFieldException('inputs.x', 'a string')),
-      at('q.inputs.x'),
+          'q',
+          (o) => throw JsonFieldException.at(
+              o.path.named('inputs').position(3), 'a string')),
+      at('q.inputs{3}'),
     );
     expect(
-      () => JsonObject.decode('{"qs": [{}]}')
-          .decodedList('qs', (o) => throw JsonFieldException('', 'a verdict')),
+      () => JsonObject.decode('{"qs": [{}]}').decodedList(
+          'qs', (o) => throw JsonFieldException.at(o.path, 'a verdict')),
       at('qs[0]'),
     );
   });

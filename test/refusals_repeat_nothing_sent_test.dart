@@ -79,6 +79,44 @@ final refusals = <String, void Function()>{
       .oneOf<String>('a', const ['x', 'y'], (s) => s),
   'decoded': () => JsonObject.decode('{"a": {"b": "$secret"}}')
       .decoded('a', (o) => o.integer('b')),
+  // A dictionary, keyed by the sender, read by position.
+  'decodedFields': () =>
+      JsonObject.decode('{"t": {"ok": {"n": 1}, "$secret": {"n": "$secret"}}}')
+          .object('t')
+          .decodedFields((v) => v.asObject().integer('n')),
+  'decodedFields, the caller refusing a key by where': () {
+    for (final (:where, :key, value: _)
+        in JsonObject.decode('{"t": {"$secret": 1}}')
+            .object('t')
+            .decodedFields((v) => v.asInteger())) {
+      if (key.isNotEmpty) throw JsonFieldException.at(where, 'a sign-in');
+    }
+  },
+  'decodedFields inside strictly': () =>
+      JsonObject.decode('{"$secret": "$secret"}')
+          .strictly((r) => r.decodedFields((v) => v.asInteger())),
+  // Any JSON value, through its own doors and readers.
+  'JsonValue.decode, a duplicate key': () =>
+      JsonValue.decode('[{"$secret": 1, "$secret": 2}]'),
+  'JsonValue.decode, bad text': () => JsonValue.decode('"$secret'),
+  'JsonValue.decode, a number too large': () =>
+      JsonValue.decode('[1e400, "$secret"]'),
+  'JsonValue.parse, a value that is not JSON under a key': () =>
+      JsonValue.parse([
+        {secret: DateTime(2026)},
+      ]),
+  'JsonValue.parse, not JSON at all': () => JsonValue.parse(DateTime(2026)),
+  'value, absent': () => JsonObject.decode('{"$secret": 1}').value('a'),
+  'asString': () => JsonValue.decode('{"$secret": 1}').asString(),
+  'asInteger': () => JsonValue.decode('"$secret"').asInteger(),
+  'asNumber': () => JsonValue.decode('"$secret"').asNumber(),
+  'asBoolean': () => JsonValue.decode('"$secret"').asBoolean(),
+  'asObject': () => JsonValue.decode('["$secret"]').asObject(),
+  'asList': () => JsonValue.decode('{"$secret": "$secret"}').asList(),
+  'asParsed, a parse that throws with the text as source': () =>
+      JsonValue.decode('"$secret"').asParsed(int.parse, 'a count'),
+  'a list element read by position': () =>
+      JsonValue.decode('[1, "$secret"]').asList().last.asInteger(),
 };
 
 void main() {

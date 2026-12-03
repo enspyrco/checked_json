@@ -7,19 +7,27 @@ part of 'json_object.dart';
 /// A plain reader requires its field and throws [JsonFieldException] naming
 /// it; its `OrNull` twin takes an absent or null field as null and still
 /// rejects one of the wrong type.
-mixin _JsonFieldReaders {
+mixin _JsonFieldReaders on _Routed {
   /// The value at [k], or null when it is absent.
   Object? _lookup(String k);
 
   /// Whether [k] is present, even with a null value.
   bool _contains(String k);
 
-  /// How the walk reached the object being read; empty where it began.
-  List<_Step> get _route;
+  /// Every field, in order, each counted as read.
+  Iterable<MapEntry<String, Object?>> _allFields();
 
   /// A refusal of the field the code named [k], on this object's route.
   JsonFieldException _refused(String k, String wanted) =>
-      JsonFieldException._located([..._route, _Named(k)], wanted);
+      JsonFieldException._at([..._route, _Named(k)], wanted);
+
+  /// The field as a [JsonValue], to read with its `as` readers or to pass
+  /// on as a value already decoded. A field present as null is [JsonNull];
+  /// an absent one is refused.
+  JsonValue value(String k) => _contains(k)
+      ? _valueAt(_lookup(k), [..._route, _Named(k)])
+      : throw _refused(k, 'present');
+  JsonValue? valueOrNull(String k) => _lookup(k) == null ? null : value(k);
 
   /// Whether [k] is present, even with a null value.
   bool has(String k) => _contains(k);
@@ -130,17 +138,11 @@ mixin _JsonFieldReaders {
         k, 'one of ${[for (final v in values) '`${name(v)}`'].join(', ')}');
   }
 
-  /// The nested object at [k] decoded by [fromJson]. A [JsonFieldException]
-  /// that [fromJson] throws names its field from here: `quote.text`, not
-  /// `text`.
-  T decoded<T>(String k, T Function(JsonObject) fromJson) {
-    final o = object(k);
-    try {
-      return fromJson(o);
-    } on JsonFieldException catch (e) {
-      throw e._inside(o._route);
-    }
-  }
+  /// The nested object at [k] decoded by [fromJson], which is handed it as
+  /// [object] hands it out, so a refusal from its readers names the whole
+  /// path: `quote.text`, not `text`.
+  T decoded<T>(String k, T Function(JsonObject) fromJson) =>
+      fromJson(object(k));
 
   T? decodedOrNull<T extends Object>(
     String k,
@@ -148,18 +150,41 @@ mixin _JsonFieldReaders {
   ) =>
       _lookup(k) == null ? null : decoded(k, fromJson);
 
-  /// Each object in the list at [k] decoded by [fromJson]. A
-  /// [JsonFieldException] that [fromJson] throws names its field from here:
-  /// `quotes[2].text`. The list refuses changes.
+  /// Each object in the list at [k] decoded by [fromJson], handed each as
+  /// [objects] hands it out, so a refusal names `quotes[2].text`. The list
+  /// refuses changes.
   List<T> decodedList<T>(String k, T Function(JsonObject) fromJson) =>
+      List.unmodifiable([for (final o in objects(k)) fromJson(o)]);
+
+  /// Every field of this object, for one used as a dictionary, whose keys
+  /// are data rather than names the code knows (a table keyed by address or
+  /// by sign-in name).
+  ///
+  /// [read] is handed each value in order, reached by its position among
+  /// the fields and never by its key, so a refusal from it names
+  /// `table{3}.name` and not the sender's key. Each key comes back beside
+  /// what [read] made of its value, with [where] to refuse the key by when
+  /// the caller parses it: `JsonFieldException.at(where, 'a sign-in name')`.
+  /// Two keys that parse to the same thing are the caller's to refuse, by
+  /// their two positions.
+  ///
+  /// A position counts fields in the order they were decoded, so it says
+  /// where a field is in this decoded text, and not who it is: the same
+  /// field can have another position after the object is written again.
+  ///
+  /// Inside [JsonObject.strictly], every field counts as read.
+  List<({FieldPath where, String key, T value})> decodedFields<T>(
+    T Function(JsonValue value) read,
+  ) =>
       List.unmodifiable([
-        for (final o in objects(k))
+        for (final (i, MapEntry(:key, :value)) in _allFields().indexed)
           () {
-            try {
-              return fromJson(o);
-            } on JsonFieldException catch (e) {
-              throw e._inside(o._route);
-            }
+            final route = [..._route, _Positioned(i)];
+            return (
+              where: FieldPath._(route),
+              key: key,
+              value: read(_valueAt(value, route)),
+            );
           }(),
       ]);
 
@@ -179,7 +204,7 @@ mixin _JsonFieldReaders {
 ///
 /// It is closed once its object has been checked, and a read after that
 /// throws a [StateError], since that read came too late to count.
-final class RecordingJsonReader with _JsonFieldReaders {
+final class RecordingJsonReader with _Routed, _JsonFieldReaders {
   RecordingJsonReader._(this._json);
 
   final JsonObject _json;
@@ -187,6 +212,15 @@ final class RecordingJsonReader with _JsonFieldReaders {
 
   @override
   List<_Step> get _route => _json._route;
+
+  @override
+  Iterable<MapEntry<String, Object?>> _allFields() {
+    for (final k in _json._fields.keys) {
+      _note(k);
+    }
+    return _json._fields.entries;
+  }
+
   var _closed = false;
 
   void _note(String k) {
