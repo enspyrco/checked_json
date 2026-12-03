@@ -205,6 +205,14 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
     isInteger = false;
     i++;
   }
+  // jsonDecode reads a literal too large for a double (`1e400`) as infinity,
+  // which no JSON value is and jsonEncode refuses, so it is refused here,
+  // where its offset is known. An integer that large is refused below, or
+  // read as its digits.
+  if (!isInteger &&
+      !(double.tryParse(text.substring(start, i)) ?? 0).isFinite) {
+    throw FormatException('a number too large for a double', null, start);
+  }
   // JSON writes no leading zeros in an integer, so a longer run of digits is
   // a bigger number, and runs of the same length compare as strings do.
   if (refuseUnsafe &&

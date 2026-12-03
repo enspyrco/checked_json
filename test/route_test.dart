@@ -102,18 +102,31 @@ void main() {
       expect(refusedAt(() => doc.strings('qs')), 'qs[0]');
     });
 
-    test('withFields and without keep the route of the object they change', () {
+    test('an object built from a read one starts a new read', () {
       final meta = json.object('meta');
-      expect(refusedAt(() => meta.withFields({'x': 1}).string('name')),
-          'meta.name');
-      expect(
-          refusedAt(() => meta.without({'inner'}).string('name')), 'meta.name');
-      expect(refusedAt(() => JsonObject.merge([meta]).string('name')), 'name');
+      for (final built in [
+        meta.withFields({'x': 1}),
+        meta.without({'inner'}),
+        JsonObject.merge([meta]),
+        meta.toMutable().toJsonObject(),
+      ]) {
+        expect(refusedAt(() => built.string('name')), 'name');
+      }
       expect(
           refusedAt(() => meta.withFields({
                 'createdAt': {'at': DateTime.utc(2026)},
               })),
-          'meta.createdAt.at');
+          'createdAt.at');
+    });
+
+    test('a position counts the fields of the object it is read from', () {
+      final table = JsonObject.decode('{"t": {"a": 1, "b": "x"}}').object('t');
+      expect(
+          refusedAt(() => table.decodedFields((v) => v.asInteger())), 't{1}');
+      expect(
+          refusedAt(
+              () => table.without({'a'}).decodedFields((v) => v.asInteger())),
+          '{0}');
     });
 
     test('equality ignores the route', () {

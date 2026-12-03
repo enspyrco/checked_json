@@ -63,15 +63,33 @@ void main() {
     );
   });
 
-  test('decode refuses a number too large for a double', () {
+  test('decode refuses a number too large for a double, where it is', () {
     expect(
       () => JsonObject.decode('{"n": 1e400}'),
       throwsA(isA<FormatException>()
           .having(
               (e) => e.message, 'message', 'a number too large for a double')
+          .having((e) => e.offset, 'offset', 6)
           .having((e) => e.source, 'source', isNull)),
     );
     expect(() => JsonObject.decode('{"n": [[-1e400]]}'), throwsFormatException);
     expect(JsonObject.decode('{"n": 1e300}').number('n'), 1e300);
+  });
+
+  test('every door refuses a number too large for a double', () {
+    for (final decode in <void Function(String)>[
+      decodeJsonRefusingDuplicateKeysAndUnsafeIntegers,
+      JsonValue.decode,
+    ]) {
+      expect(
+        () => decode('[1, 1e400]'),
+        throwsA(isA<FormatException>()
+            .having((e) => e.offset, 'offset', 4)
+            .having((e) => e.source, 'source', isNull)),
+      );
+      expect(() => decode('-1E+999'), throwsFormatException);
+    }
+    expect(
+        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers('[1e308]'), [1e308]);
   });
 }

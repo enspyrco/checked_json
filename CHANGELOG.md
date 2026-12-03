@@ -41,9 +41,12 @@ after these.
   a refusal names `table{3}.name`, never the sender's key, and each key comes
   back beside its value with the `FieldPath` to refuse it by.
 - An object a read hands out is a fresh wrapper of the same fields, equal to
-  the stored one but not `identical`. Storing one drops its path;
-  `withFields` and `without` keep it, since the result is that object
-  changed, and `merge` starts a new read.
+  the stored one but not `identical`. Storing one drops its path, and an
+  object built from one (`withFields`, `without`, `merge`, `toMutable`)
+  starts a new read: only a read hands out a path.
+- `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` refuses a number too
+  large for a double (`1e400`), with its offset, where it used to return
+  infinity; `JsonObject.decode` refused one without an offset.
 - `strings(k)` and `objects(k)` refuse the element that is wrong by its
   place, `` `tags[3]` is not a string ``, where they refused the whole list.
 - `string`, `integer`, `number`, `boolean`, `object` and `parsed` read through

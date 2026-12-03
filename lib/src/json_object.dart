@@ -127,8 +127,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// One object with the fields of each of [parts], in order: a later part's
   /// field takes the place of an earlier one's.
   ///
-  /// It is reached by no one read, so a refusal from its readers names a
-  /// field from the merged object itself.
+  /// It starts a new read, as [withFields] does.
   factory JsonObject.merge(Iterable<JsonObject> parts) => JsonObject._frozen(
       Map.unmodifiable({for (final p in parts) ...p._fields}));
 
@@ -238,26 +237,26 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// existing ones, and one already present takes the new value in place.
   /// [more] is copied as [JsonObject.of] copies a map.
   ///
-  /// It keeps this object's route, since it is this object changed, so its
-  /// refusals still name the whole path.
+  /// The result is an object built by code, not reached by a read, so it
+  /// starts a new read: a refusal from its readers names its fields from
+  /// itself. Only a read hands out a route; [without], [JsonObject.merge]
+  /// and [toMutable] build in the same way.
   JsonObject withFields(Map<String, Object?> more) =>
       JsonObject._frozen(Map.unmodifiable(
-              {..._fields, ..._frozenFields(more, _FieldsNamedBy.key, _route)}))
-          ._reachedBy(_route);
+          {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}));
 
   /// This object without the fields named in [keys]. A name that is absent
-  /// is passed over. It keeps this object's route, as [withFields] does.
+  /// is passed over. Like [withFields], it starts a new read.
   JsonObject without(Iterable<String> keys) {
     final drop = keys.toSet();
     return JsonObject._frozen(Map.unmodifiable({
       for (final MapEntry(:key, :value) in _fields.entries)
         if (!drop.contains(key)) key: value,
-    }))._reachedBy(_route);
+    }));
   }
 
   /// A [MutableJsonObject] holding these fields, to change and then turn
-  /// back into a [JsonObject]. That is a new object built field by field, so
-  /// it has no route, unlike [withFields] and [without].
+  /// back into a [JsonObject], which starts a new read as [withFields] does.
   MutableJsonObject toMutable() => MutableJsonObject(this);
 
   /// This object, for a parameter declared as a [Map], as some other
@@ -517,15 +516,14 @@ enum _FieldsNamedBy {
 }
 
 /// [fields] copied for a [JsonObject]: each value as [_frozen] makes it,
-/// one level inside the object being made, which was reached by [route].
+/// one level inside the object being made.
 Map<String, Object?> _frozenFields(
   Map<String, Object?> fields,
-  _FieldsNamedBy by, [
-  List<_Step> route = const [],
-]) =>
+  _FieldsNamedBy by,
+) =>
     Map.unmodifiable({
       for (final (i, MapEntry(:key, :value)) in fields.entries.indexed)
-        key: _frozen(value, [...route, by.step(key, i)], 1, by),
+        key: _frozen(value, [by.step(key, i)], 1, by),
     });
 
 /// [value], found at [at] with [above] objects and lists around it, copied
@@ -569,7 +567,8 @@ JsonFieldException _tooDeep(List<_Step> at) => JsonFieldException._at(
 /// seen by no one else, as a [JsonObject] without copying it: each object
 /// inside is wrapped in place, and each list is wrapped in a view that
 /// refuses changes. That decoder has already refused anything nested past
-/// [jsonObjectNestingLimit], so this recursion is bounded.
+/// [jsonObjectNestingLimit], so this recursion is bounded, and any number
+/// too large for a double, so every number here is finite.
 JsonObject _wrapDecodedObject(Map<String, Object?> m) {
   m.updateAll((_, v) => _wrapDecoded(v));
   return JsonObject._frozen(m);
@@ -577,10 +576,6 @@ JsonObject _wrapDecodedObject(Map<String, Object?> m) {
 
 Object? _wrapDecoded(Object? v) {
   switch (v) {
-    // jsonDecode reads a literal too large for a double (`1e400`) as
-    // infinity, which no JSON object holds and jsonEncode refuses.
-    case final double d when !d.isFinite:
-      throw const FormatException('a number too large for a double');
     case final Map<String, Object?> m:
       return _wrapDecodedObject(m);
     case final List<Object?> l:

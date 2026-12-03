@@ -268,9 +268,11 @@ you're meant to catch, not a programming bug. Code that already catches
 - **A read hands out a fresh value each time.** `object(k)` wraps the same
   fields with the way it was reached, so two reads of one field are equal but
   not `identical`. Storing a value a read handed out (`of`, `withFields`,
-  `MutableJsonObject`) drops that, since one object can sit at many places.
-  `raw(k)`, `list(k)` and `obj['k']` give the values as stored, which know no
-  path; read through `value(k)` to keep it.
+  `MutableJsonObject`) drops that, since one object can sit at many places,
+  and an object built from one (`withFields`, `without`, `merge`,
+  `toMutable`) starts a new read: only a read hands out a path. `raw(k)`,
+  `list(k)` and `obj['k']` give the values as stored, which know no path;
+  read through `value(k)` to keep it.
 - **`parse` matches the map's runtime type.** `jsonDecode` always makes a
   string-keyed map, so its output is fine. A `Map<dynamic, dynamic>`, as YAML
   and Flutter platform channels deliver one, gives null even when every key is
