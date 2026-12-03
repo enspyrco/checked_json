@@ -10,8 +10,12 @@ after these.
   readers, a `JsonList` element) knows how the read reached it, so
   `json.object('meta').string('name')` refuses as `meta.name`, where it used
   to say `name`. Code that put the path in front of a refusal by hand, by
-  catching it and building a new one from `e.field`, now writes the path
-  twice: delete it.
+  catching it and building a new one from `e.field`, no longer compiles
+  (below): delete it.
+- `JsonFieldException.field` is removed. `e.path` is the `FieldPath`, and
+  `'${e.path}'` is the string `field` was. With no string of the path to
+  hand, code that rebuilt a refusal from an old one's path fails to compile
+  rather than writing the path twice.
 - `JsonFieldException(String field, String wanted)` is removed. Build one with
   `JsonFieldException.at(FieldPath, wanted)`, from the path of the value
   being read: `JsonFieldException.at(json.path.named('author'), 'an actor
@@ -37,7 +41,13 @@ after these.
   a refusal names `table{3}.name`, never the sender's key, and each key comes
   back beside its value with the `FieldPath` to refuse it by.
 - An object a read hands out is a fresh wrapper of the same fields, equal to
-  the stored one but not `identical`. Storing one drops its path.
+  the stored one but not `identical`. Storing one drops its path;
+  `withFields` and `without` keep it, since the result is that object
+  changed, and `merge` starts a new read.
+- `strings(k)` and `objects(k)` refuse the element that is wrong by its
+  place, `` `tags[3]` is not a string ``, where they refused the whole list.
+- `string`, `integer`, `number`, `boolean`, `object` and `parsed` read through
+  the `as` readers, so each rule for a kind of value lives in one place.
 - A refusal of the value a read began at says "the value is not …", where it
   said "the object is not …".
 
@@ -61,7 +71,7 @@ after these.
   - A reader still names the key it is given, so a dictionary read
     (`table.number(k)` over the sender's keys) can name a sender's key. The
     README says how to read one without.
-  - `JsonFieldException.field` may now be empty, meaning the value the read
+  - A refusal's path may now be empty, meaning the value the read
     began at, and only that: a name of anything but letters, digits, `_`,
     `-` and `$` is written quoted (`""`, `"a.b"`), with a line break or any other
     character outside printable ASCII escaped, so a path reads one way and

@@ -68,18 +68,23 @@ mixin _JsonFieldReaders on _Routed {
   List<Object?> list(String k) => _list(k, 'a list');
   List<Object?>? listOrNull(String k) => _lookup(k) == null ? null : list(k);
 
+  /// The list of strings at [k]. An element that is not one is refused by
+  /// its place: `tags[3]`.
   List<String> strings(String k) => List.unmodifiable([
-        for (final x in _list(k, 'a list of strings'))
-          x is String ? x : throw _refused(k, 'a list of strings'),
+        for (final (i, x) in _list(k, 'a list of strings').indexed)
+          x is String
+              ? x
+              : throw JsonFieldException._at(
+                  [..._route, _Named(k), _Element(i)], 'a string'),
       ]);
   List<String>? stringsOrNull(String k) =>
       _lookup(k) == null ? null : strings(k);
 
+  /// The list of objects at [k], each knowing its place. An element that is
+  /// not one is refused by its place: `quotes[3]`.
   List<JsonObject> objects(String k) => List.unmodifiable([
         for (final (i, x) in _list(k, 'a list of objects').indexed)
-          x is JsonObject
-              ? x._reachedBy([..._route, _Named(k), _Element(i)])
-              : throw _refused(k, 'a list of objects'),
+          _valueAt(x, [..._route, _Named(k), _Element(i)]).asObject(),
       ]);
   List<JsonObject>? objectsOrNull(String k) =>
       _lookup(k) == null ? null : objects(k);
@@ -88,8 +93,7 @@ mixin _JsonFieldReaders on _Routed {
   /// `parse`. A [JsonFieldException] saying it should have been [wanted]
   /// (`a message id`) when it is absent, not a string, or one [parse]
   /// refuses, by returning null or by throwing a [FormatException]. A thrown
-  /// one is not passed on, since `int.parse` and its kind carry the
-  /// sender's text as their `source`.
+  /// one is not passed on, as [JsonValue.asParsed] says.
   T parsed<T extends Object>(
     String k,
     T? Function(String) parse,
@@ -203,9 +207,9 @@ final class RecordingJsonReader with _Routed, _JsonFieldReaders {
       throw StateError('every field read after its object was checked: keep '
           'no reader past the strictly that made it');
     }
-    for (final k in _json._fields.keys) {
-      _note(k);
-    }
+    // Added directly rather than through _note, whose message names the
+    // key: these keys are the sender's.
+    _asked.addAll(_json._fields.keys);
     return _json._fields.entries;
   }
 

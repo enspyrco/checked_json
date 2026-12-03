@@ -6,7 +6,7 @@ String refusedAt(void Function() read) {
   try {
     read();
   } on JsonFieldException catch (e) {
-    return e.field;
+    return '${e.path}';
   }
   fail('read was not refused');
 }
@@ -93,6 +93,13 @@ void main() {
         final o = m! as JsonObject;
         expect(refusedAt(() => o.string('name')), 'name');
       }
+    });
+
+    test('strings and objects refuse the element that is wrong, by place', () {
+      final doc = JsonObject.decode('{"tags": ["a", 1], "qs": [{}, "x"]}');
+      expect(refusedAt(() => doc.strings('tags')), 'tags[1]');
+      expect(refusedAt(() => doc.objects('qs')), 'qs[1]');
+      expect(refusedAt(() => doc.strings('qs')), 'qs[0]');
     });
 
     test('withFields and without keep the route of the object they change', () {

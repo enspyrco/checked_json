@@ -2,8 +2,8 @@ import 'package:checked_json/checked_json.dart';
 import 'package:test/test.dart';
 
 /// A [JsonFieldException] whose field is [field].
-Matcher at(String field) =>
-    throwsA(isA<JsonFieldException>().having((e) => e.field, 'field', field));
+Matcher at(String field) => throwsA(
+    isA<JsonFieldException>().having((e) => '${e.path}', 'path', field));
 
 void main() {
   group('a field with an empty name is never the object itself', () {
@@ -31,7 +31,7 @@ void main() {
       expect(
         () => JsonObject.decode('{"x": 1}').strictly((r) => r.has('a')),
         throwsA(isA<JsonFieldException>()
-            .having((e) => e.field, 'field', '')
+            .having((e) => '${e.path}', 'path', '')
             .having((e) => e.message, 'message', startsWith('the value '))),
       );
     });

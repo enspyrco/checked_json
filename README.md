@@ -160,7 +160,7 @@ wrote. A `JsonFieldException` names a field the decoder asked for
 read by name, a field's position among its object's fields (`{1}[0]`). A
 name of anything but letters, digits, `_`, `-` and `$` is written quoted
 (`""`, `"a.b"`), with a line break or any other character outside printable
-ASCII escaped, so a path is one line and an empty `field` means the value the
+ASCII escaped, so a path is one line and an empty `path` means the value the
 read began at. An unread field under `strictly` is counted, not named:
 "`quote` is not limited to the fields its decoder reads (1 more)". No
 `FormatException` from
@@ -180,7 +180,10 @@ throw JsonFieldException.at(json.path.named('author'), 'an actor id');
 There is no other way to make a `FieldPath`, and no code around a read adds to
 a refusal's path afterwards, so a path is never left out or written twice.
 `e.path` gives the steps, equal by value, for code that groups or tests
-refusals by where they are.
+refusals by where they are; its `toString` is the path as the message writes
+it. A refusal has no other string of its path, so code that once built a new
+refusal from an old one's path text no longer compiles, rather than quietly
+writing the path twice.
 
 Three things a refusal can still name, because the code handed them over:
 
@@ -221,6 +224,10 @@ final prices = {
         value,
 };
 ```
+
+Parse the key with a `parse` that returns null for a bad one, as above. One
+that throws, as `int.parse` does, carries the key in its exception, and the
+key is the sender's.
 
 A position counts fields in the order they were decoded, so it says where a
 field is in this text, not which field it is. Two keys that parse to the same

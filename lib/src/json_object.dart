@@ -81,7 +81,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// Every value must be one `jsonEncode` writes as it is: null, a bool, a
   /// finite number, a string, a list, or an object whose keys are strings.
   /// Anything else (a `DateTime`, `NaN`) is a [JsonFieldException] whose
-  /// [JsonFieldException.field] is where it is (`a.b[2]`), raised here
+  /// [JsonFieldException.path] is where it is (`a.b[2]`), raised here
   /// rather than by a later `jsonEncode`. A key that is not a string is
   /// never turned into one, since `1` and `'1'` would then collide. Field
   /// and list order are kept.
@@ -319,7 +319,7 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 /// wants to tell "this field is wrong" apart from any other failure catches
 /// this type alone.
 ///
-/// It repeats only what code wrote: [field] is built from the names the code
+/// It repeats only what code wrote: [path] is built from the names the code
 /// asked for and from positions, and no value or text appears in it or the
 /// message. A name the code asked for is whatever it passed, so code that
 /// reads a field by a key it took from the data (`table.number(k)`) names
@@ -339,34 +339,28 @@ final class JsonFieldException extends FormatException {
       : this._at(where._steps, wanted);
 
   JsonFieldException._at(List<_Step> path, String wanted)
-      : this._rendered(List.unmodifiable(path), _render(path), wanted);
+      : this._located(FieldPath._(List.unmodifiable(path)), wanted);
 
-  JsonFieldException._rendered(this._path, this.field, this.wanted)
-      : super(field.isEmpty
+  JsonFieldException._located(this.path, this.wanted)
+      : super(path.isEmpty
             ? 'the value is not $wanted'
-            : '`$field` is not $wanted');
+            : '`$path` is not $wanted');
 
-  final List<_Step> _path;
-
-  /// Where the field is, as steps, for code that groups, labels or tests
-  /// refusals by where they are.
-  FieldPath get path => FieldPath._(_path);
-
-  /// Where the field is, rendered from its path: a name the decoder asked
-  /// for (`quote.text`), a list position (`quotes[2]`), or, inside a value
-  /// the code did not read by name, a field's position among its object's
-  /// fields (`{3}`). A name of anything but letters, digits, `_`, `-` and
-  /// `$` is written quoted (`""`, `"a.b"`), with everything outside
-  /// printable ASCII escaped, so empty means only the value the read began
-  /// at and a path is always one line.
-  final String field;
+  /// Where the field is, from where the read began. Its `toString` is the
+  /// path as the message writes it. There is no separate string of it, so
+  /// code that built a new refusal from an old one's path text has to be
+  /// rewritten, rather than quietly writing the path twice.
+  final FieldPath path;
 
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
 }
 
 /// Where a value is, from where the read began: `quote.text`, `quotes[2]`,
-/// `table{3}.name`.
+/// `table{3}.name`. A name of anything but letters, digits, `_`, `-` and `$`
+/// is written quoted (`""`, `"a.b"`), with everything outside printable
+/// ASCII escaped, so a path is always one line, and empty only where the
+/// read began.
 ///
 /// There is no empty one to start from. Each comes from a value's own
 /// [JsonValue.path] (or a [JsonObject]'s), which already holds the way the
@@ -399,7 +393,7 @@ final class FieldPath {
   @override
   int get hashCode => Object.hashAll(_steps);
 
-  /// The path as [JsonFieldException.field] writes it.
+  /// The path as a refusal's message writes it.
   @override
   String toString() => _render(_steps);
 }
@@ -548,7 +542,8 @@ Object? _frozen(
         throw _tooDeep(at),
       final JsonObject o => o._unrouted,
       // Any other value a read handed out is stored as the plain value it
-      // holds, with no route.
+      // holds, with no route. This arm stays below the JsonObject one, whose
+      // toJson is itself, so moving it up would recurse without end.
       final JsonValue v => _frozen(v.toJson(), at, above, by),
       Map<Object?, Object?>() ||
       List<Object?>() when above >= jsonObjectNestingLimit =>

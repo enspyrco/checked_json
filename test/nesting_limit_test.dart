@@ -90,8 +90,8 @@ void main() {
       expect(
         () => JsonObject.parse(jsonDecode(nestedObjects(limit + 1))),
         throwsA(isA<JsonFieldException>().having(
-          (e) => e.field,
-          'field',
+          (e) => '${e.path}',
+          'path',
           '{0}' * limit,
         )),
       );

@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 /// [message], when one is given.
 Matcher refusedAt(String field, [String? message]) => throwsA(
       isA<JsonFieldException>()
-          .having((e) => e.field, 'field', field)
+          .having((e) => '${e.path}', 'path', field)
           .having((e) => e.message, 'message', message ?? anything),
     );
 
@@ -192,7 +192,7 @@ void main() {
         expect(e.path, json.object('a').path.named('b'));
         expect(e.path.hashCode, json.object('a').path.named('b').hashCode);
         expect(e.path, isNot(json.object('a').path.position(0)));
-        expect(e.field, e.path.toString());
+        expect(e.message, '`${e.path}` is not a string');
         return;
       }
       fail('not refused');

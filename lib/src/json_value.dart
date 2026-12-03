@@ -42,8 +42,9 @@ sealed class JsonValue {
       };
 
   /// How the read that handed out this value reached it, to build a
-  /// [JsonFieldException.at] from. Empty for one made by
-  /// [JsonValue.decode] or [JsonValue.parse].
+  /// [JsonFieldException.at] from. Empty for one [JsonValue.decode] made or
+  /// [JsonValue.parse] copied from a plain value; a value [JsonValue.parse]
+  /// is handed keeps the route it was reached by, which is still true.
   FieldPath get path;
 
   /// The plain value, as `jsonEncode` writes it, which calls this.
@@ -67,7 +68,10 @@ sealed class JsonValue {
   /// A [JsonFieldException] saying it should have been [wanted] when it is
   /// not a string or [parse] refuses it, by returning null or by throwing a
   /// [FormatException]. A thrown one is not passed on, since `int.parse` and
-  /// its kind carry the value they refused.
+  /// its kind carry the value they refused. Nor is a [JsonFieldException]
+  /// from a [parse] that decodes the string as JSON itself: its path starts
+  /// where that inner read began, so passed on it would name the wrong
+  /// place, and this refusal names the right one.
   T asParsed<T extends Object>(T? Function(String) parse, String wanted);
 }
 

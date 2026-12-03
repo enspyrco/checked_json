@@ -128,7 +128,7 @@ void main() {
         expect(e.source, isNull, reason: 'source carries the text');
         expect(e.toString(), isNot(contains(secret)));
         if (e is JsonFieldException) {
-          expect(e.field, isNot(contains(secret)));
+          expect('${e.path}', isNot(contains(secret)));
           expect(e.wanted, isNot(contains(secret)));
         }
         return;
@@ -165,7 +165,7 @@ void main() {
       expect(
         () => JsonObject.of({name: DateTime(2026)}),
         throwsA(isA<JsonFieldException>()
-            .having((e) => e.field, 'field', written)
+            .having((e) => '${e.path}', 'path', written)
             .having((e) => e.message, 'message', isNot(contains('\n')))),
         reason: name,
       );
@@ -177,7 +177,7 @@ void main() {
       () => JsonObject.decode('{"q": {"x": 1, "y": 2, "a": 3}}').strictly(
           (r) => r.decoded('q', (o) => o.strictly((r) => r.integer('a')))),
       throwsA(isA<JsonFieldException>()
-          .having((e) => e.field, 'field', 'q')
+          .having((e) => '${e.path}', 'path', 'q')
           .having((e) => e.message, 'message',
               '`q` is not limited to the fields its decoder reads (2 more)')),
     );
@@ -192,7 +192,7 @@ void main() {
         ],
       }),
       throwsA(isA<JsonFieldException>()
-          .having((e) => e.field, 'field', '{1}[0]{0}')),
+          .having((e) => '${e.path}', 'path', '{1}[0]{0}')),
     );
   });
 }

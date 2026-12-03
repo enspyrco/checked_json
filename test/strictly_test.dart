@@ -35,8 +35,8 @@ Change decodeChange(JsonObject json) =>
         });
 
 /// A [JsonFieldException] whose field is [field].
-Matcher refusing(String field) =>
-    throwsA(isA<JsonFieldException>().having((e) => e.field, 'field', field));
+Matcher refusing(String field) => throwsA(
+    isA<JsonFieldException>().having((e) => '${e.path}', 'path', field));
 
 void main() {
   group('strictly', () {
@@ -59,7 +59,7 @@ void main() {
       expect(
         () => decodeChange(JsonObject.of({'case': 'deleted', 'text': 'hi'})),
         throwsA(isA<JsonFieldException>()
-            .having((e) => e.field, 'field', '')
+            .having((e) => '${e.path}', 'path', '')
             .having(
                 (e) => e.message,
                 'message',
