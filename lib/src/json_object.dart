@@ -58,8 +58,12 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// and list order are kept.
   ///
   /// A [JsonObject] inside is kept as it is, since it cannot change.
+  ///
+  /// For an object our own code builds, whose keys it wrote, so a refusal
+  /// names them. A value from outside goes through [parse], whose refusals
+  /// never repeat the sender's keys.
   factory JsonObject.of(Map<String, Object?> fields) =>
-      JsonObject._frozen(_frozenFields(fields));
+      JsonObject._frozen(_frozenFields(fields, _FieldsNamedBy.key));
 
   @override
   Object? operator [](Object? key) => _fields[key];
@@ -110,7 +114,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
         text,
         integerFieldsAsStrings: integerFieldsAsStrings,
       )) {
-        final Map<String, Object?> m => _wrapDecodedObject(m, 1),
+        final Map<String, Object?> m => _wrapDecodedObject(m),
         _ => throw const FormatException('not a JSON object'),
       };
 
@@ -119,7 +123,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// message whose kind is not known until it is looked at.
   ///
   /// A map is copied as [JsonObject.of] copies one, since whoever passed it
-  /// may still hold it; a [JsonObject] is itself.
+  /// may still hold it; a [JsonObject] is itself. Its keys are taken to be
+  /// the sender's, so a refusal names a field by its position (`{1}[0]`),
+  /// never by its key.
   ///
   /// The test is the map's runtime type, which `jsonDecode` always makes
   /// string-keyed. A `Map<dynamic, dynamic>`, as YAML and Flutter platform
@@ -127,7 +133,8 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// a string: copy it with `Map<String, Object?>.from` first.
   static JsonObject? parse(Object? value) => switch (value) {
         final JsonObject o => o,
-        final Map<String, Object?> m => JsonObject.of(m),
+        final Map<String, Object?> m =>
+          JsonObject._frozen(_frozenFields(m, _FieldsNamedBy.position)),
         _ => null,
       };
 
@@ -139,8 +146,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
 
   /// What [build] makes of this object, read strictly: any field [build]
   /// never asks [RecordingJsonReader] for is refused with a
-  /// [JsonFieldException] naming it, so the fields a decoder reads are the
-  /// only ones it accepts, written once.
+  /// [JsonFieldException], so the fields a decoder reads are the only ones
+  /// it accepts, written once. The refusal counts the unread fields and
+  /// never names them, since their keys are the sender's.
   ///
   /// A field counts as read when a reader is asked for it, even when it is
   /// absent ([RecordingJsonReader.has] too), so an optional field is
@@ -174,10 +182,12 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
     } finally {
       r._closed = true;
     }
-    for (final k in _fields.keys) {
-      if (!r._asked.contains(k)) {
-        throw JsonFieldException(k, 'a field this decoder reads');
-      }
+    // The unread keys are the sender's own words, so the refusal counts them
+    // rather than naming them.
+    final unread = _fields.keys.where((k) => !r._asked.contains(k)).length;
+    if (unread > 0) {
+      throw JsonFieldException._at(
+          const [], 'limited to the fields its decoder reads ($unread more)');
     }
     return built;
   }
@@ -190,8 +200,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// This object with [more] laid over it: a new field is added after the
   /// existing ones, and one already present takes the new value in place.
   /// [more] is copied as [JsonObject.of] copies a map.
-  JsonObject withFields(Map<String, Object?> more) => JsonObject._frozen(
-      Map.unmodifiable({..._fields, ..._frozenFields(more)}));
+  JsonObject withFields(Map<String, Object?> more) =>
+      JsonObject._frozen(Map.unmodifiable(
+          {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}));
 
   /// This object without the fields named in [keys]. A name that is absent
   /// is passed over.
@@ -238,7 +249,7 @@ final class MutableJsonObject extends MapBase<String, Object?> {
   /// Sets [key] to a copy of [value], refused unless it is a JSON value.
   @override
   void operator []=(String key, Object? value) =>
-      _fields[key] = _frozen(value, key, 1);
+      _fields[key] = _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
 
   @override
   Object? remove(Object? key) => _fields.remove(key);
@@ -266,13 +277,123 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 /// A [FormatException], so code that catches those still does. A reader that
 /// wants to tell "this field is wrong" apart from any other failure catches
 /// this type alone.
+///
+/// It repeats only what the decoding code wrote: [field] is built from the
+/// names the code asked for and from positions, and no value or text
+/// appears in it or the message. A name the code asked for is whatever it
+/// passed, so a dictionary read over the sender's keys (`table.number(k)`)
+/// names that key.
 final class JsonFieldException extends FormatException {
-  JsonFieldException(this.field, this.wanted)
-      : super('`$field` is not $wanted');
+  /// A refusal of the field at [field], a path the calling code wrote
+  /// (`inputs.$key`); an empty one means the object itself.
+  JsonFieldException(String field, String wanted)
+      : this._at([if (field.isNotEmpty) _Written(field)], wanted);
+
+  JsonFieldException._at(List<_Step> path, String wanted)
+      : this._rendered(List.unmodifiable(path), _render(path), wanted);
+
+  JsonFieldException._rendered(this._path, this.field, this.wanted)
+      : super(field.isEmpty
+            ? 'the object is not $wanted'
+            : '`$field` is not $wanted');
+
+  final List<_Step> _path;
+
+  /// Where the field is, rendered from its path: a name the decoder asked
+  /// for (`quote.text`), a list position (`quotes[2]`), or, inside a value
+  /// the code did not read by name, a field's position among its object's
+  /// fields (`{3}`). A name of anything but letters, digits, `_`, `-` and
+  /// `$` is written quoted (`""`, `"a.b"`), with everything outside
+  /// printable ASCII escaped, so empty means only the object itself and a
+  /// path is always one line.
   final String field;
 
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
+
+  /// This refusal, found inside the value at [prefix].
+  JsonFieldException _inside(List<_Step> prefix) =>
+      JsonFieldException._at([...prefix, ..._path], wanted);
+}
+
+/// A refusal of the field the code named [k].
+JsonFieldException _refused(String k, String wanted) =>
+    JsonFieldException._at([_Named(k)], wanted);
+
+/// One step on the way to a refused field.
+sealed class _Step {
+  const _Step();
+}
+
+/// A field the code named.
+final class _Named extends _Step {
+  const _Named(this.name);
+  final String name;
+}
+
+/// An element of a list, by index.
+final class _Element extends _Step {
+  const _Element(this.index);
+  final int index;
+}
+
+/// A field by its position among its object's fields, for an object whose
+/// keys are the sender's.
+final class _Positioned extends _Step {
+  const _Positioned(this.index);
+  final int index;
+}
+
+/// A path code outside this package wrote, kept as written.
+final class _Written extends _Step {
+  const _Written(this.text);
+  final String text;
+}
+
+/// [path] as one string: `quote.text`, `quotes[2]`, `{1}[0]`.
+String _render(List<_Step> path) {
+  final out = StringBuffer();
+  for (final step in path) {
+    switch (step) {
+      case _Named(:final name):
+        if (out.isNotEmpty) out.write('.');
+        out.write(_plainName.hasMatch(name) ? name : _quoted(name));
+      case _Written(:final text):
+        if (out.isNotEmpty) out.write('.');
+        out.write(text);
+      case _Element(:final index):
+        out.write('[$index]');
+      case _Positioned(:final index):
+        out.write('{$index}');
+    }
+  }
+  return out.toString();
+}
+
+/// A name written as it is: letters, digits, `_`, `-` and `$`. Any other
+/// name is [_quoted], so no name reads as part of a path or reaches a log as
+/// anything but one line of printable ASCII.
+final _plainName = RegExp(r'^[A-Za-z0-9_$-]+$');
+
+/// [name] in double quotes, with `"` and `\` escaped and every character
+/// outside printable ASCII (a line break, U+2028, a direction override)
+/// written as a `\u` escape.
+String _quoted(String name) {
+  final out = StringBuffer('"');
+  for (final c in name.codeUnits) {
+    if (c == 0x22 || c == 0x5C) {
+      out
+        ..writeCharCode(0x5C)
+        ..writeCharCode(c);
+    } else if (c >= 0x20 && c < 0x7F) {
+      out.writeCharCode(c);
+    } else {
+      out
+        ..writeCharCode(0x5C)
+        ..write('u${c.toRadixString(16).padLeft(4, '0')}');
+    }
+  }
+  return (out..write('"')).toString();
 }
 
 /// The depth of the deepest of [values], already frozen: a [JsonObject]'s
@@ -290,18 +411,43 @@ int _deepestValue(Iterable<Object?> values) {
   return deepest;
 }
 
+/// How a refusal names a field reached through a map's keys.
+enum _FieldsNamedBy {
+  /// By key (`a.b`), for a map our own code built, whose keys it wrote.
+  key,
+
+  /// By position among its object's fields (`{0}{1}`), for a value from
+  /// outside, whose keys are the sender's and are never repeated.
+  position;
+
+  /// The step to the [i]th field of an object, whose key is [key].
+  _Step step(String key, int i) => switch (this) {
+        _FieldsNamedBy.key => _Named(key),
+        _FieldsNamedBy.position => _Positioned(i),
+      };
+}
+
 /// [fields] copied for a [JsonObject]: each value as [_frozen] makes it,
-/// found at its key, one level inside the object being made.
-Map<String, Object?> _frozenFields(Map<String, Object?> fields) =>
+/// one level inside the object being made.
+Map<String, Object?> _frozenFields(
+  Map<String, Object?> fields,
+  _FieldsNamedBy by,
+) =>
     Map.unmodifiable({
-      for (final MapEntry(:key, :value) in fields.entries)
-        key: _frozen(value, key, 1),
+      for (final (i, MapEntry(:key, :value)) in fields.entries.indexed)
+        key: _frozen(value, [by.step(key, i)], 1, by),
     });
 
 /// [value], found at [at] with [above] objects and lists around it, copied
 /// all the way down: each map into a [JsonObject] and each list into one
 /// that refuses changes. A [JsonObject] is kept as it is.
-Object? _frozen(Object? value, String at, int above) => switch (value) {
+Object? _frozen(
+  Object? value,
+  List<_Step> at,
+  int above,
+  _FieldsNamedBy by,
+) =>
+    switch (value) {
       null || bool() || String() => value,
       final num n when n.isFinite => n,
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
@@ -311,38 +457,41 @@ Object? _frozen(Object? value, String at, int above) => switch (value) {
       List<Object?>() when above >= jsonObjectNestingLimit =>
         throw _tooDeep(at),
       final Map<Object?, Object?> m => JsonObject._frozen(Map.unmodifiable({
-          for (final MapEntry(:key, :value) in m.entries)
-            _stringKey(key, at): _frozen(value, '$at.$key', above + 1),
+          for (final (i, MapEntry(:key, :value)) in m.entries.indexed)
+            _stringKey(key, at): _frozen(
+                value, [...at, by.step(_stringKey(key, at), i)], above + 1, by),
         })),
       final List<Object?> l => List<Object?>.unmodifiable([
-          for (final (i, x) in l.indexed) _frozen(x, '$at[$i]', above + 1),
+          for (final (i, x) in l.indexed)
+            _frozen(x, [...at, _Element(i)], above + 1, by),
         ]),
-      _ => throw JsonFieldException(at, 'a JSON value'),
+      _ => throw JsonFieldException._at(at, 'a JSON value'),
     };
 
-JsonFieldException _tooDeep(String at) => JsonFieldException(
+JsonFieldException _tooDeep(List<_Step> at) => JsonFieldException._at(
     at, 'within $jsonObjectNestingLimit levels of objects and lists');
 
-/// [m], fresh from `jsonDecode` and seen by no one else, at [depth] (the
-/// outermost object is 1), as a [JsonObject] without copying it: each
-/// object inside is wrapped in place, and each list is wrapped in a view
-/// that refuses changes.
-JsonObject _wrapDecodedObject(Map<String, Object?> m, int depth) {
-  m.updateAll((_, v) => _wrapDecoded(v, depth + 1));
+/// [m], fresh from [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] and
+/// seen by no one else, as a [JsonObject] without copying it: each object
+/// inside is wrapped in place, and each list is wrapped in a view that
+/// refuses changes. That decoder has already refused anything nested past
+/// [jsonObjectNestingLimit], so this recursion is bounded.
+JsonObject _wrapDecodedObject(Map<String, Object?> m) {
+  m.updateAll((_, v) => _wrapDecoded(v));
   return JsonObject._frozen(m);
 }
 
-Object? _wrapDecoded(Object? v, int depth) {
-  if ((v is Map || v is List) && depth > jsonObjectNestingLimit) {
-    throw const FormatException(
-        'objects and lists nested more than $jsonObjectNestingLimit deep');
-  }
+Object? _wrapDecoded(Object? v) {
   switch (v) {
+    // jsonDecode reads a literal too large for a double (`1e400`) as
+    // infinity, which no JSON object holds and jsonEncode refuses.
+    case final double d when !d.isFinite:
+      throw const FormatException('a number too large for a double');
     case final Map<String, Object?> m:
-      return _wrapDecodedObject(m, depth);
+      return _wrapDecodedObject(m);
     case final List<Object?> l:
       for (var i = 0; i < l.length; i++) {
-        l[i] = _wrapDecoded(l[i], depth + 1);
+        l[i] = _wrapDecoded(l[i]);
       }
       return UnmodifiableListView(l);
     default:
@@ -378,9 +527,9 @@ int _jsonHash(Object? v) => switch (v) {
     };
 
 /// [key] of the object at [at], refused unless it is a string.
-String _stringKey(Object? key, String at) => key is String
+String _stringKey(Object? key, List<_Step> at) => key is String
     ? key
-    : throw JsonFieldException(at, 'an object with string keys');
+    : throw JsonFieldException._at(at, 'an object with string keys');
 
 /// [v] as a whole number: `3`, or `3.0` as some writers spell one (and as a
 /// web build reads every whole number), but never `3.5`; null for anything

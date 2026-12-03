@@ -55,10 +55,16 @@ void main() {
       expect(c, isA<Edited>().having((e) => e.quote, 'quote', isNull));
     });
 
-    test('refuses a field it never read, naming it', () {
+    test('refuses a field it never read, without repeating its key', () {
       expect(
         () => decodeChange(JsonObject.of({'case': 'deleted', 'text': 'hi'})),
-        refusing('text'),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => e.field, 'field', '')
+            .having(
+                (e) => e.message,
+                'message',
+                'the object is not limited to the fields its decoder reads '
+                    '(1 more)')),
       );
     });
 
@@ -69,14 +75,14 @@ void main() {
       );
     });
 
-    test('names the whole path of a refusal inside a nested object', () {
+    test('names the nested object that holds a field it never read', () {
       expect(
         () => decodeChange(JsonObject.of({
           'case': 'edited',
           'text': 'hi',
           'quote': {'text': 'q', 'extra': 1},
         })),
-        refusing('quote.extra'),
+        refusing('quote'),
       );
     });
 
@@ -89,7 +95,7 @@ void main() {
       int? read(JsonObject json) =>
           json.strictly((r) => r.boolean('x') ? r.integer('y') : null);
       expect(read(JsonObject.of({'x': true, 'y': 2})), 2);
-      expect(() => read(JsonObject.of({'x': false, 'y': 2})), refusing('y'));
+      expect(() => read(JsonObject.of({'x': false, 'y': 2})), refusing(''));
     });
 
     test('a reader kept past its strictly refuses to read', () {
@@ -157,9 +163,17 @@ void main() {
       );
     });
 
-    test('decodedList names the element and field of a refusal', () {
+    test('decodedList names the element a refusal is in', () {
       expect(() => json.decodedList('quotes', Quote.fromJson),
-          refusing('quotes[1].extra'));
+          refusing('quotes[1]'));
+      expect(
+        () => JsonObject.of({
+          'quotes': [
+            {'text': 1},
+          ],
+        }).decodedList('quotes', Quote.fromJson),
+        refusing('quotes[0].text'),
+      );
       expect(
         JsonObject.of({
           'quotes': [

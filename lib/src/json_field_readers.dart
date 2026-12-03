@@ -24,13 +24,13 @@ mixin _JsonFieldReaders {
 
   String string(String k) => switch (_lookup(k)) {
         final String s => s,
-        _ => throw JsonFieldException(k, 'a string'),
+        _ => throw _refused(k, 'a string'),
       };
   String? stringOrNull(String k) => _lookup(k) == null ? null : string(k);
 
   /// A whole number, as [wholeNumber] reads one.
   int integer(String k) =>
-      wholeNumber(_lookup(k)) ?? (throw JsonFieldException(k, 'an integer'));
+      wholeNumber(_lookup(k)) ?? (throw _refused(k, 'an integer'));
   int? integerOrNull(String k) => _lookup(k) == null ? null : integer(k);
 
   /// Any finite number, `3` or `3.5`. JSON has no infinity, but a literal
@@ -38,13 +38,13 @@ mixin _JsonFieldReaders {
   /// it.
   num number(String k) => switch (_lookup(k)) {
         final num n when n.isFinite => n,
-        _ => throw JsonFieldException(k, 'a finite number'),
+        _ => throw _refused(k, 'a finite number'),
       };
   num? numberOrNull(String k) => _lookup(k) == null ? null : number(k);
 
   bool boolean(String k) => switch (_lookup(k)) {
         final bool b => b,
-        _ => throw JsonFieldException(k, 'true or false'),
+        _ => throw _refused(k, 'true or false'),
       };
   bool? booleanOrNull(String k) => _lookup(k) == null ? null : boolean(k);
 
@@ -53,7 +53,7 @@ mixin _JsonFieldReaders {
   /// it uses [JsonObject.strictly] too.
   JsonObject object(String k) => switch (_lookup(k)) {
         final JsonObject o => o,
-        _ => throw JsonFieldException(k, 'an object'),
+        _ => throw _refused(k, 'an object'),
       };
   JsonObject? objectOrNull(String k) => _lookup(k) == null ? null : object(k);
 
@@ -63,16 +63,14 @@ mixin _JsonFieldReaders {
 
   List<String> strings(String k) => List.unmodifiable([
         for (final x in _list(k, 'a list of strings'))
-          x is String ? x : throw JsonFieldException(k, 'a list of strings'),
+          x is String ? x : throw _refused(k, 'a list of strings'),
       ]);
   List<String>? stringsOrNull(String k) =>
       _lookup(k) == null ? null : strings(k);
 
   List<JsonObject> objects(String k) => List.unmodifiable([
         for (final x in _list(k, 'a list of objects'))
-          x is JsonObject
-              ? x
-              : throw JsonFieldException(k, 'a list of objects'),
+          x is JsonObject ? x : throw _refused(k, 'a list of objects'),
       ]);
   List<JsonObject>? objectsOrNull(String k) =>
       _lookup(k) == null ? null : objects(k);
@@ -80,17 +78,26 @@ mixin _JsonFieldReaders {
   /// The string field [k] read by [parse], such as an id type's or an enum's
   /// `parse`. A [JsonFieldException] saying it should have been [wanted]
   /// (`a message id`) when it is absent, not a string, or one [parse]
-  /// refuses.
+  /// refuses, by returning null or by throwing a [FormatException]. A thrown
+  /// one is not passed on, since `int.parse` and its kind carry the
+  /// sender's text as their `source`.
   T parsed<T extends Object>(
     String k,
     T? Function(String) parse,
     String wanted,
-  ) =>
-      switch (_lookup(k)) {
+  ) {
+    final T? value;
+    try {
+      value = switch (_lookup(k)) {
         final String s => parse(s),
         _ => null,
-      } ??
-      (throw JsonFieldException(k, wanted));
+      };
+    } on FormatException {
+      throw _refused(k, wanted);
+    }
+    return value ?? (throw _refused(k, wanted));
+  }
+
   T? parsedOrNull<T extends Object>(
     String k,
     T? Function(String) parse,
@@ -110,7 +117,7 @@ mixin _JsonFieldReaders {
     for (final v in values) {
       if (name(v) == s) return v;
     }
-    throw JsonFieldException(
+    throw _refused(
         k, 'one of ${[for (final v in values) '`${name(v)}`'].join(', ')}');
   }
 
@@ -122,7 +129,7 @@ mixin _JsonFieldReaders {
     try {
       return fromJson(o);
     } on JsonFieldException catch (e) {
-      throw JsonFieldException('$k.${e.field}', e.wanted);
+      throw e._inside([_Named(k)]);
     }
   }
 
@@ -142,7 +149,7 @@ mixin _JsonFieldReaders {
             try {
               return fromJson(o);
             } on JsonFieldException catch (e) {
-              throw JsonFieldException('$k[$i].${e.field}', e.wanted);
+              throw e._inside([_Named(k), _Element(i)]);
             }
           }(),
       ]);
@@ -152,7 +159,7 @@ mixin _JsonFieldReaders {
   /// whichever way the field is wrong.
   List<Object?> _list(String k, String wanted) => switch (_lookup(k)) {
         final List<Object?> l => l,
-        _ => throw JsonFieldException(k, wanted),
+        _ => throw _refused(k, wanted),
       };
 }
 

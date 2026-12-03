@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.5.1
+
+- Refusals no longer repeat what the sender wrote. Until now, `strictly`
+  named an unread field by its key; a key named twice was quoted; `parse`
+  named a nested field by the sender's keys; every refusal of wire text,
+  `jsonDecode`'s own included, carried the whole text as its `source`, which
+  `toString` prints; and on a web build, text that isn't JSON was refused in
+  the browser's words, which quote it.
+  - `strictly` counts unread fields and names the object holding them
+    (`quote`, or empty for the outermost), never their keys.
+  - `parse` names a field by position (`{1}[0]{0}`). `of`, `withFields` and
+    `MutableJsonObject`, for objects our own code builds, still name keys;
+    an empty one is written `""`.
+  - No `FormatException` from checked_json has a `source`, and text that
+    isn't JSON is refused as "not JSON text". An offset still says where.
+  - `parsed` refuses a value its `parse` throws on, as `int.parse` does,
+    instead of letting that exception, which carries the value, through.
+  - A reader still names the key it is given, so a dictionary read
+    (`table.number(k)` over the sender's keys) can name a sender's key. The
+    README says how to read one without.
+  - `JsonFieldException.field` may now be empty, meaning the object itself,
+    and only that: a name of anything but letters, digits, `_`, `-` and `$`
+    is written quoted (`""`, `"a.b"`), with a line break or any other
+    character outside printable ASCII escaped, so a path reads one way and
+    cannot rewrite a log line.
+- `JsonObject.decode` refuses a number too large for a double (`1e400`),
+  which `jsonDecode` reads as infinity. `of` and `parse` already refused one,
+  and `jsonEncode` cannot write it.
+- On a web build, text nested past 512 levels is refused before
+  `jsonDecode` runs. The browser's `jsonDecode` builds nested lists by
+  recursion and ran out of stack before the depth check was reached.
+
 ## 0.5.0
 
 - New `JsonObject.strictly`: it runs a decoder with a `RecordingJsonReader`

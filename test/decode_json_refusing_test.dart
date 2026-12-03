@@ -7,8 +7,11 @@ import 'package:test/test.dart';
 /// at run time rather than written out in this file.
 const _bs = r'\';
 
+/// Refused as a key named twice, without repeating the key or the text.
 Matcher _duplicate(String key) => isA<FormatException>()
-    .having((e) => e.message, 'message', 'duplicate key "$key"');
+    .having((e) => e.message, 'message', 'a key named twice in one object')
+    .having((e) => e.source, 'source', isNull)
+    .having((e) => e.toString(), 'toString', isNot(contains('"$key"')));
 
 void main() {
   group('a key named twice in one object is refused', () {

@@ -106,6 +106,34 @@ Change decodeChange(JsonObject json) =>
 - The reader closes once its object is checked: a read after that is a
   `StateError`, since it came too late to count.
 
+## Refusals are safe to log
+
+A refusal names only what the decoding code wrote, never what the sender
+wrote. A `JsonFieldException` names a field the decoder asked for
+(`quote.text`), a list position (`quotes[2]`), or, inside a value no decoder
+read by name, a field's position among its object's fields (`{1}[0]`). A
+name of anything but letters, digits, `_`, `-` and `$` is written quoted
+(`""`, `"a.b"`), with a line break or any other character outside printable
+ASCII escaped, so a path is one line and an empty `field` means the object
+itself. An
+unread field under `strictly` is counted, not named: "`quote` is not limited
+to the fields its decoder reads (1 more)". No `FormatException` from
+checked_json carries the text as its `source`, which `toString` would print,
+and text that isn't JSON is refused in checked_json's own words, not the
+platform's (a browser's `JSON.parse` quotes the text). A `parse` given to
+`parsed` that throws, as `int.parse` does, is refused the same way.
+
+Three things a refusal can still name, because the code handed them over:
+
+- The key passed to a reader. For an object used as a dictionary, whose keys
+  are the sender's, `table.number(k)` names `k`; read such values with
+  `raw(k)` and a pattern if the refusal will be logged.
+- The keys of a map passed to `of`, `withFields` or `MutableJsonObject`,
+  which are for objects our own code builds (`createdAt is not a JSON
+  value`). A value from outside goes through `parse`.
+- Whatever a `JsonObject` holds, through its `toString`, which is not a
+  refusal: logging an object logs its fields.
+
 ## Building one object from others
 
 Each of these gives a new `JsonObject`, so no map has to come out to be

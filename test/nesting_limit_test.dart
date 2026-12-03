@@ -50,8 +50,12 @@ void main() {
           nestedObjects(n),
           nestedLists(n),
         ],
-        // Brackets inside a string are not nesting.
+        // Brackets inside a string are not nesting, even after an escaped
+        // quote, which does not end the string.
         '{"a":"${'[' * (limit + 1)}"}',
+        '{"a":"\\"${'[' * (limit + 1)}"}',
+        // Nor is a backslash before the closing quote an escape of it.
+        '{"a":"\\\\", "b":${'[' * (limit + 1)}${']' * (limit + 1)}}',
       ];
       bool refuses(Object? Function() decode) {
         try {
@@ -82,23 +86,29 @@ void main() {
           isA<JsonObject>());
     });
 
-    test('refuses one level more, naming where it is', () {
+    test('refuses one level more, naming where it is by position', () {
       expect(
         () => JsonObject.parse(jsonDecode(nestedObjects(limit + 1))),
         throwsA(isA<JsonFieldException>().having(
           (e) => e.field,
           'field',
-          List.filled(limit, 'a').join('.'),
+          '{0}' * limit,
         )),
       );
     });
 
-    test('refuses 100,000 levels with a FormatException', () {
+    test('refuses 100,000 levels of objects with a FormatException', () {
       expect(() => JsonObject.parse(jsonDecode(nestedObjects(100000))),
           throwsFormatException);
+    });
+
+    // A web build's own jsonDecode runs out of stack building 100,000
+    // nested lists, before parse is reached; decode, which checks the text
+    // first, is held to 100,000 on every platform above.
+    test('refuses 100,000 levels of lists with a FormatException', () {
       expect(() => JsonObject.parse(jsonDecode(nestedLists(100000))),
           throwsFormatException);
-    });
+    }, testOn: 'vm');
   });
 
   group('an object already made', () {

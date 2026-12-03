@@ -48,7 +48,17 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
   String text, {
   Set<String> integerFieldsAsStrings = const {},
 }) {
-  final value = jsonDecode(text);
+  // Before jsonDecode, since a web build's jsonDecode walks nested lists by
+  // recursion and would run out of stack before any later check.
+  _refuseDeepNesting(text);
+  final Object? value;
+  try {
+    value = jsonDecode(text);
+  } on FormatException catch (e) {
+    // Neither its source nor its message is passed on: a web build's message
+    // is the browser's, which quotes the text.
+    throw FormatException('not JSON text', null, e.offset);
+  }
   final quote = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
     integerFieldsAsStrings,
@@ -66,6 +76,37 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
   }
   quoted.write(text.substring(from));
   return jsonDecode(quoted.toString());
+}
+
+/// Throws a [FormatException] where [text] opens an object or list more than
+/// [jsonObjectNestingLimit] deep. It reads the text one character at a time
+/// without recursing, so any text, JSON or not, is safe to give it; brackets
+/// inside a string are not nesting.
+void _refuseDeepNesting(String text) {
+  var depth = 0;
+  var inString = false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (inString) {
+      if (c == _backslash) {
+        i++;
+      } else if (c == _quote) {
+        inString = false;
+      }
+    } else if (c == _quote) {
+      inString = true;
+    } else if (c == _openBrace || c == _openBracket) {
+      if (++depth > jsonObjectNestingLimit) {
+        throw FormatException(
+          'objects and lists nested more than $jsonObjectNestingLimit deep',
+          null,
+          i,
+        );
+      }
+    } else if (c == _closeBrace || c == _closeBracket) {
+      depth--;
+    }
+  }
 }
 
 /// Throws a [FormatException] at the first key an object of [text] names a
@@ -90,13 +131,6 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
   var i = 0;
   while (i < text.length) {
     switch (text.codeUnitAt(i)) {
-      case _openBrace || _openBracket
-          when open.length >= jsonObjectNestingLimit:
-        throw FormatException(
-          'objects and lists nested more than $jsonObjectNestingLimit deep',
-          text,
-          i,
-        );
       case _openBrace:
         open.add(<String>{});
         expectingKey = true;
@@ -119,7 +153,7 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         final (:key, :end) = _string(text, i);
         if (expectingKey) {
           if (!open.last!.add(key)) {
-            throw FormatException('duplicate key "$key"', text, i);
+            throw FormatException('a key named twice in one object', null, i);
           }
           valueOf = key;
         } else {
@@ -175,7 +209,7 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
               digits.compareTo(_maxSafeInteger) > 0)) {
     throw FormatException(
       'integer past 2^53 - 1 in size, which a web build reads inexactly',
-      text,
+      null,
       start,
     );
   }

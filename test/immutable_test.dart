@@ -105,6 +105,11 @@ void main() {
         },
         'a',
       ),
+      (
+        'one under an empty key, which is not the object itself',
+        <String, Object?>{'': DateTime(2026)},
+        '""',
+      ),
     ]) {
       test(name, () {
         expect(
