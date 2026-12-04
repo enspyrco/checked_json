@@ -48,7 +48,10 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
   String text, {
   Set<String> integerFieldsAsStrings = const {},
 }) {
-  final value = jsonDecode(text);
+  // Before jsonDecode, since a web build's jsonDecode walks nested lists by
+  // recursion and would run out of stack before any later check.
+  _refuseDeepNesting(text);
+  final value = _decodeQuietly(text);
   final quote = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
     integerFieldsAsStrings,
@@ -65,7 +68,50 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
     from = end;
   }
   quoted.write(text.substring(from));
-  return jsonDecode(quoted.toString());
+  return _decodeQuietly(quoted.toString());
+}
+
+/// [text] decoded by `jsonDecode`, or a [FormatException] that repeats none
+/// of it. Every decode here goes through this, so none can pass the text on:
+/// not as `source`, and not in a web build's message, which is the
+/// browser's and quotes the text.
+Object? _decodeQuietly(String text) {
+  try {
+    return jsonDecode(text);
+  } on FormatException catch (e) {
+    throw FormatException('not JSON text', null, e.offset);
+  }
+}
+
+/// Throws a [FormatException] where [text] opens an object or list more than
+/// [jsonObjectNestingLimit] deep. It reads the text one character at a time
+/// without recursing, so any text, JSON or not, is safe to give it; brackets
+/// inside a string are not nesting.
+void _refuseDeepNesting(String text) {
+  var depth = 0;
+  var inString = false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (inString) {
+      if (c == _backslash) {
+        i++;
+      } else if (c == _quote) {
+        inString = false;
+      }
+    } else if (c == _quote) {
+      inString = true;
+    } else if (c == _openBrace || c == _openBracket) {
+      if (++depth > jsonObjectNestingLimit) {
+        throw FormatException(
+          'objects and lists nested more than $jsonObjectNestingLimit deep',
+          null,
+          i,
+        );
+      }
+    } else if (c == _closeBrace || c == _closeBracket) {
+      depth--;
+    }
+  }
 }
 
 /// Throws a [FormatException] at the first key an object of [text] names a
@@ -90,13 +136,6 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
   var i = 0;
   while (i < text.length) {
     switch (text.codeUnitAt(i)) {
-      case _openBrace || _openBracket
-          when open.length >= jsonObjectNestingLimit:
-        throw FormatException(
-          'objects and lists nested more than $jsonObjectNestingLimit deep',
-          text,
-          i,
-        );
       case _openBrace:
         open.add(<String>{});
         expectingKey = true;
@@ -119,7 +158,7 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         final (:key, :end) = _string(text, i);
         if (expectingKey) {
           if (!open.last!.add(key)) {
-            throw FormatException('duplicate key "$key"', text, i);
+            throw FormatException('a key named twice in one object', null, i);
           }
           valueOf = key;
         } else {
@@ -166,6 +205,14 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
     isInteger = false;
     i++;
   }
+  // jsonDecode reads a literal too large for a double (`1e400`) as infinity,
+  // which no JSON value is and jsonEncode refuses, so it is refused here,
+  // where its offset is known. An integer that large is refused below, or
+  // read as its digits.
+  if (!isInteger &&
+      !(double.tryParse(text.substring(start, i)) ?? 0).isFinite) {
+    throw FormatException('a number too large for a double', null, start);
+  }
   // JSON writes no leading zeros in an integer, so a longer run of digits is
   // a bigger number, and runs of the same length compare as strings do.
   if (refuseUnsafe &&
@@ -175,7 +222,7 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
               digits.compareTo(_maxSafeInteger) > 0)) {
     throw FormatException(
       'integer past 2^53 - 1 in size, which a web build reads inexactly',
-      text,
+      null,
       start,
     );
   }

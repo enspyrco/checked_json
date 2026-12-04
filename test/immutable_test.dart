@@ -105,12 +105,17 @@ void main() {
         },
         'a',
       ),
+      (
+        'one under an empty key, which is not the object itself',
+        <String, Object?>{'': DateTime(2026)},
+        '""',
+      ),
     ]) {
       test(name, () {
         expect(
           () => JsonObject.of(value),
           throwsA(
-              isA<JsonFieldException>().having((e) => e.field, 'field', at)),
+              isA<JsonFieldException>().having((e) => '${e.path}', 'path', at)),
         );
       });
     }
@@ -138,7 +143,7 @@ void main() {
       expect(
         () => m['at'] = DateTime(2026),
         throwsA(
-            isA<JsonFieldException>().having((e) => e.field, 'field', 'at')),
+            isA<JsonFieldException>().having((e) => '${e.path}', 'path', 'at')),
       );
       expect(
         () => m.addAll({'n': double.nan}),

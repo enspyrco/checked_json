@@ -35,8 +35,8 @@ Change decodeChange(JsonObject json) =>
         });
 
 /// A [JsonFieldException] whose field is [field].
-Matcher refusing(String field) =>
-    throwsA(isA<JsonFieldException>().having((e) => e.field, 'field', field));
+Matcher refusing(String field) => throwsA(
+    isA<JsonFieldException>().having((e) => '${e.path}', 'path', field));
 
 void main() {
   group('strictly', () {
@@ -55,10 +55,16 @@ void main() {
       expect(c, isA<Edited>().having((e) => e.quote, 'quote', isNull));
     });
 
-    test('refuses a field it never read, naming it', () {
+    test('refuses a field it never read, without repeating its key', () {
       expect(
         () => decodeChange(JsonObject.of({'case': 'deleted', 'text': 'hi'})),
-        refusing('text'),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => '${e.path}', 'path', '')
+            .having(
+                (e) => e.message,
+                'message',
+                'the value is not limited to the fields its decoder reads '
+                    '(1 more)')),
       );
     });
 
@@ -69,14 +75,14 @@ void main() {
       );
     });
 
-    test('names the whole path of a refusal inside a nested object', () {
+    test('names the nested object that holds a field it never read', () {
       expect(
         () => decodeChange(JsonObject.of({
           'case': 'edited',
           'text': 'hi',
           'quote': {'text': 'q', 'extra': 1},
         })),
-        refusing('quote.extra'),
+        refusing('quote'),
       );
     });
 
@@ -89,7 +95,7 @@ void main() {
       int? read(JsonObject json) =>
           json.strictly((r) => r.boolean('x') ? r.integer('y') : null);
       expect(read(JsonObject.of({'x': true, 'y': 2})), 2);
-      expect(() => read(JsonObject.of({'x': false, 'y': 2})), refusing('y'));
+      expect(() => read(JsonObject.of({'x': false, 'y': 2})), refusing(''));
     });
 
     test('a reader kept past its strictly refuses to read', () {
@@ -100,6 +106,13 @@ void main() {
       });
       expect(() => kept.integer('a'), throwsStateError);
       expect(() => kept.has('a'), throwsStateError);
+      expect(() => kept.decodedFields((v) => v), throwsStateError);
+    });
+
+    test('a reader kept past its strictly refuses to read an empty object', () {
+      late RecordingJsonReader kept;
+      JsonObject.empty.strictly((r) => kept = r);
+      expect(() => kept.decodedFields((v) => v), throwsStateError);
     });
 
     test('a reader is closed when its builder throws', () {
@@ -157,9 +170,32 @@ void main() {
       );
     });
 
-    test('decodedList names the element and field of a refusal', () {
+    test('oneOf names every value of one it can walk only once', () {
+      Iterable<Case> once() sync* {
+        yield* Case.values;
+      }
+
+      final values = once().iterator;
+      final single = Iterable.generate(
+          Case.values.length, (_) => (values..moveNext()).current);
+      expect(
+        () => json.oneOf('n', single, (c) => c.name),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => e.wanted, 'wanted', 'one of `edited`, `deleted`')),
+      );
+    });
+
+    test('decodedList names the element a refusal is in', () {
       expect(() => json.decodedList('quotes', Quote.fromJson),
-          refusing('quotes[1].extra'));
+          refusing('quotes[1]'));
+      expect(
+        () => JsonObject.of({
+          'quotes': [
+            {'text': 1},
+          ],
+        }).decodedList('quotes', Quote.fromJson),
+        refusing('quotes[0].text'),
+      );
       expect(
         JsonObject.of({
           'quotes': [

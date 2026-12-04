@@ -1,0 +1,95 @@
+import 'package:checked_json/checked_json.dart';
+import 'package:test/test.dart';
+
+/// A [JsonFieldException] whose field is [field].
+Matcher at(String field) => throwsA(
+    isA<JsonFieldException>().having((e) => '${e.path}', 'path', field));
+
+void main() {
+  group('a field with an empty name is never the object itself', () {
+    test('when MutableJsonObject is given a value that is not JSON', () {
+      expect(() => MutableJsonObject()[''] = DateTime(2026), at('""'));
+      expect(
+        () => MutableJsonObject()[''] = {'a': DateTime(2026)},
+        at('"".a'),
+      );
+    });
+
+    test('when a reader is asked for it', () {
+      expect(() => JsonObject.of({'': 1}).string(''), at('""'));
+    });
+
+    test('when it is inside a decoded object', () {
+      expect(
+        () => JsonObject.decode('{"q": {"": 1}}')
+            .decoded('q', (o) => o.string('')),
+        at('q.""'),
+      );
+    });
+
+    test('while an empty field still means the object itself', () {
+      expect(
+        () => JsonObject.decode('{"x": 1}').strictly((r) => r.has('a')),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => '${e.path}', 'path', '')
+            .having((e) => e.message, 'message', startsWith('the value '))),
+      );
+    });
+  });
+
+  test('a name holding a path character is written quoted', () {
+    expect(() => JsonObject.of({'a.b': DateTime(2026)}), at('"a.b"'));
+    expect(() => JsonObject.of({'{x}': DateTime(2026)}), at('"{x}"'));
+    expect(
+      () => JsonObject.of({
+        'q': {'[0]': 1},
+      }).decoded('q', (o) => o.string('[0]')),
+      at('q."[0]"'),
+    );
+  });
+
+  test('a path the calling code builds from a value names the whole path', () {
+    expect(
+      () => JsonObject.decode('{"q": {}}').decoded(
+          'q',
+          (o) => throw JsonFieldException.at(
+              o.path.named('inputs').position(3), 'a string')),
+      at('q.inputs{3}'),
+    );
+    expect(
+      () => JsonObject.decode('{"qs": [{}]}').decodedList(
+          'qs', (o) => throw JsonFieldException.at(o.path, 'a verdict')),
+      at('qs[0]'),
+    );
+  });
+
+  test('decode refuses a number too large for a double, where it is', () {
+    expect(
+      () => JsonObject.decode('{"n": 1e400}'),
+      throwsA(isA<FormatException>()
+          .having(
+              (e) => e.message, 'message', 'a number too large for a double')
+          .having((e) => e.offset, 'offset', 6)
+          .having((e) => e.source, 'source', isNull)),
+    );
+    expect(() => JsonObject.decode('{"n": [[-1e400]]}'), throwsFormatException);
+    expect(JsonObject.decode('{"n": 1e300}').number('n'), 1e300);
+  });
+
+  test('every door refuses a number too large for a double', () {
+    for (final decode in <void Function(String)>[
+      decodeJsonRefusingDuplicateKeysAndUnsafeIntegers,
+      JsonValue.decode,
+    ]) {
+      expect(
+        () => decode('[1, 1e400]'),
+        throwsA(isA<FormatException>()
+            .having((e) => e.offset, 'offset', 4)
+            .having((e) => e.source, 'source', isNull)),
+      );
+      expect(() => decode('-1E+999'), throwsFormatException);
+    }
+    expect(
+        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers('[1e308]'), [1e308]);
+  });
+}

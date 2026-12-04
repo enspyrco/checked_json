@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.6.0
+
+Breaking. It also carries the refusal changes once planned as 0.5.1, listed
+after these.
+
+- A refusal names the whole path, however the code reached the field. Every
+  value a read hands out (`object`, `objects`, `value`, a `JsonValue`'s `as`
+  readers, a `JsonList` element) knows how the read reached it, so
+  `json.object('meta').string('name')` refuses as `meta.name`, where it used
+  to say `name`. Code that put the path in front of a refusal by hand, by
+  catching it and building a new one from `e.field`, no longer compiles
+  (below): delete it.
+- `JsonFieldException.field` is removed. `e.path` is the `FieldPath`, and
+  `'${e.path}'` is the string `field` was. With no string of the path to
+  hand, code that rebuilt a refusal from an old one's path fails to compile
+  rather than writing the path twice.
+- `JsonFieldException(String field, String wanted)` is removed. Build one with
+  `JsonFieldException.at(FieldPath, wanted)`, from the path of the value
+  being read: `JsonFieldException.at(json.path.named('author'), 'an actor
+  id')`. The common `T.parse(json.string(k)) ?? (throw JsonFieldException(k,
+  w))` is `json.parsed(k, T.parse, w)`.
+- `FieldPath`, public: `named`, `element` and `position`, equal by its steps.
+  One comes only from a value's `path`, never from nothing, so it can't leave
+  out the way the read came. `JsonFieldException.path` gives a refusal's.
+- `decoded` and `decodedList` no longer catch a refusal and put a path in
+  front: the object they hand `fromJson` already knows where it is. A
+  refusal from building another object inside `fromJson` (`JsonObject.of`
+  with a `DateTime`) is no longer placed under the field being decoded.
+- `JsonValue`, sealed, for any decoded JSON value: `JsonObject` (now one of
+  its cases), `JsonList`, `JsonString`, `JsonNumber`, `JsonBoolean`,
+  `JsonNull`. Doors: `JsonValue.decode(text)`, refusing what
+  `JsonObject.decode` refuses, and `JsonValue.parse(value)`, which refuses a
+  value that is not JSON rather than returning null. Readers: `asString`,
+  `asInteger`, `asNumber`, `asBoolean`, `asObject`, `asList`, `asParsed`.
+  `jsonEncode` writes each as the JSON it came from. `JsonList` is an
+  `Iterable<JsonValue>`, not a `List`.
+- `value(k)` and `valueOrNull(k)` read a field as a `JsonValue`.
+- `decodedFields(read)` reads an object used as a dictionary by position:
+  a refusal names `table{3}.name`, never the sender's key, and each key comes
+  back beside its value with the `FieldPath` to refuse it by.
+- An object a read hands out is a fresh wrapper of the same fields, equal to
+  the stored one but not `identical`. Storing one drops its path, and an
+  object built from one (`withFields`, `without`, `merge`, `toMutable`)
+  starts a new read: only a read hands out a path.
+- `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` refuses a number too
+  large for a double (`1e400`), with its offset, where it used to return
+  infinity; `JsonObject.decode` refused one without an offset.
+- `strings(k)` and `objects(k)` refuse the element that is wrong by its
+  place, `` `tags[3]` is not a string ``, where they refused the whole list.
+- `string`, `integer`, `number`, `boolean`, `object` and `parsed` read through
+  the `as` readers, so each rule for a kind of value lives in one place.
+- A refusal of the value a read began at says "the value is not …", where it
+  said "the object is not …".
+
+### Refusals no longer repeat what the sender wrote
+
+- Until now, `strictly`
+  named an unread field by its key; a key named twice was quoted; `parse`
+  named a nested field by the sender's keys; every refusal of wire text,
+  `jsonDecode`'s own included, carried the whole text as its `source`, which
+  `toString` prints; and on a web build, text that isn't JSON was refused in
+  the browser's words, which quote it.
+  - `strictly` counts unread fields and names the object holding them
+    (`quote`, or empty for the outermost), never their keys.
+  - `parse` names a field by position (`{1}[0]{0}`). `of`, `withFields` and
+    `MutableJsonObject`, for objects our own code builds, still name keys;
+    an empty one is written `""`.
+  - No `FormatException` from checked_json has a `source`, and text that
+    isn't JSON is refused as "not JSON text". An offset still says where.
+  - `parsed` refuses a value its `parse` throws on, as `int.parse` does,
+    instead of letting that exception, which carries the value, through.
+  - A reader still names the key it is given, so a dictionary read
+    (`table.number(k)` over the sender's keys) can name a sender's key. The
+    README says how to read one without.
+  - A refusal's path may now be empty, meaning the value the read
+    began at, and only that: a name of anything but letters, digits, `_`,
+    `-` and `$` is written quoted (`""`, `"a.b"`), with a line break or any other
+    character outside printable ASCII escaped, so a path reads one way and
+    cannot rewrite a log line.
+- `JsonObject.decode` refuses a number too large for a double (`1e400`),
+  which `jsonDecode` reads as infinity. `of` and `parse` already refused one,
+  and `jsonEncode` cannot write it.
+- On a web build, text nested past 512 levels is refused before
+  `jsonDecode` runs. The browser's `jsonDecode` builds nested lists by
+  recursion and ran out of stack before the depth check was reached.
+
 ## 0.5.0
 
 - New `JsonObject.strictly`: it runs a decoder with a `RecordingJsonReader`
