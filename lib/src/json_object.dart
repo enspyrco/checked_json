@@ -155,8 +155,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   ///
   /// A map is copied as [JsonObject.of] copies one, since whoever passed it
   /// may still hold it; a [JsonObject] is itself. Its keys are taken to be
-  /// the sender's, so a refusal names a field by its position (`{1}[0]`),
-  /// never by its key.
+  /// the sender's, so a refusal from the copy names a field by its position
+  /// (`{1}[0]`), never by its key. A later read that names a key in code is
+  /// refused by that name.
   ///
   /// The test is the map's runtime type, which `jsonDecode` always makes
   /// string-keyed. A `Map<dynamic, dynamic>`, as YAML and Flutter platform

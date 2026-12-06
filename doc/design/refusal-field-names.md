@@ -28,6 +28,11 @@ note below where the round-3 strikes and a spike showed it had to:
 - **`JsonList`** is an `Iterable<JsonValue>` over stored elements, minting
   each on access (the least-sure note below), not a `List`.
 - An empty path reads "the value is not …".
+- **`parsed` and `asParsed` drop anything `parse` throws,** not only a
+  `FormatException`: an `ArgumentError.value`, a `StateError` or a stack
+  trace `parse` wrote can carry the string as well. A bug inside `parse` is
+  refused as a value that is not `wanted`; that cost is accepted. The
+  section-1 line below saying "throws a `FormatException`" predates this.
 
 Design note for checked_json 0.6.0. Round 3 of the design temper: rounds 1 and
 2 (`TEMPER.md`, RECAST 4 of 4 each time) are folded in, with Nick's decisions of

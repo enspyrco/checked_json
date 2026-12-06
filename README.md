@@ -60,7 +60,8 @@ it:
 - `JsonValue.decode(text)` and `JsonValue.parse(value)` are the same two doors
   for a value of any kind. `JsonValue.parse` refuses a value that is not JSON
   (a `DateTime`) with a `JsonFieldException`, and names a field inside by
-  position, never by its key.
+  position, never by its key. A later read that names a key in code is
+  refused by that name.
 - `object(k)`, `objects(k)` and `value(k)` for a value nested in another.
 - `JsonObject.of(map)` for an object you build yourself, for a `toJson`. It
   copies the map all the way down, and refuses (naming where) any value
@@ -83,8 +84,8 @@ an absent one, and `raw(k)` gives a field as it was decoded.
 A few readers take a decoder's usual next step:
 
 - `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
-  returns null or throws a `FormatException` for an invalid string, refusing
-  as `wanted` what it refuses. It replaces the hand-written
+  returns null or throws for an invalid string, refusing as `wanted` what it
+  refuses. Whatever it throws is dropped, since it may carry the string. It replaces the hand-written
   `Id.parse(json.string(k)) ?? (throw ...)`.
 - `oneOf(k, Case.values, (c) => c.wireName)` reads the field that names one
   of a fixed set, and its refusal lists every name it could have been.
@@ -167,7 +168,8 @@ read began at. An unread field under `strictly` is counted, not named:
 checked_json carries the text as its `source`, which `toString` would print,
 and text that isn't JSON is refused in checked_json's own words, not the
 platform's (a browser's `JSON.parse` quotes the text). A `parse` given to
-`parsed` that throws, as `int.parse` does, is refused the same way.
+`parsed` that throws anything, as `int.parse` does or an `ArgumentError`
+holding the string would, is refused the same way.
 
 A path is always whole, from where the read began. A refusal your own code
 raises is built from the value it was handed, whose `path` already holds the
