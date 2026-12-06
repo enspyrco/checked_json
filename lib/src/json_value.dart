@@ -28,7 +28,8 @@ sealed class JsonValue {
 
   /// [value], already decoded, as a JSON value: a [JsonValue] is itself,
   /// and a map or list is copied as [JsonObject.parse] copies one, so a
-  /// refusal names a field by position (`{1}[0]`), never by its key.
+  /// refusal from the copy names a field by position (`{1}[0]`), never by
+  /// its key. A later read that names a key in code is refused by that name.
   /// Anything that is not a JSON value (a `DateTime`, `NaN`) is a
   /// [JsonFieldException].
   ///
@@ -66,12 +67,15 @@ sealed class JsonValue {
 
   /// The string read by [parse], such as an id type's or an enum's `parse`.
   /// A [JsonFieldException] saying it should have been [wanted] when it is
-  /// not a string or [parse] refuses it, by returning null or by throwing a
-  /// [FormatException]. A thrown one is not passed on, since `int.parse` and
-  /// its kind carry the value they refused. Nor is a [JsonFieldException]
-  /// from a [parse] that decodes the string as JSON itself: its path starts
-  /// where that inner read began, so passed on it would name the wrong
-  /// place, and this refusal names the right one.
+  /// not a string or [parse] refuses it, by returning null or by throwing
+  /// anything at all. What it throws is not passed on, since `int.parse` and
+  /// its kind carry the value they refused, and an [ArgumentError], a
+  /// [StateError] or a stack trace [parse] wrote can carry it as well. So a
+  /// bug inside [parse] is refused as a value that is not [wanted], and a
+  /// [JsonFieldException] from a [parse] that decodes the string as JSON
+  /// itself is replaced too, since its path starts where that inner read
+  /// began. A [parse] that returns a `Future` is not covered: what that
+  /// Future fails with arrives after this returns.
   T asParsed<T extends Object>(T? Function(String) parse, String wanted);
 }
 
@@ -129,7 +133,8 @@ mixin _ValueReaders on _Routed {
         final String s => parse(s),
         _ => null,
       };
-    } on FormatException {
+    } on Object {
+      // Anything thrown may hold the string or a trace written from it.
       throw _notA(wanted);
     }
     return value ?? (throw _notA(wanted));

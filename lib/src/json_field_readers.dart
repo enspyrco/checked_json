@@ -92,8 +92,8 @@ mixin _JsonFieldReaders on _Routed {
   /// The string field [k] read by [parse], such as an id type's or an enum's
   /// `parse`. A [JsonFieldException] saying it should have been [wanted]
   /// (`a message id`) when it is absent, not a string, or one [parse]
-  /// refuses, by returning null or by throwing a [FormatException]. A thrown
-  /// one is not passed on, as [JsonValue.asParsed] says.
+  /// refuses, by returning null or by throwing anything. What it throws is
+  /// not passed on, as [JsonValue.asParsed] says.
   T parsed<T extends Object>(
     String k,
     T? Function(String) parse,

@@ -28,6 +28,10 @@ note below where the round-3 strikes and a spike showed it had to:
 - **`JsonList`** is an `Iterable<JsonValue>` over stored elements, minting
   each on access (the least-sure note below), not a `List`.
 - An empty path reads "the value is not …".
+- **`parsed` and `asParsed` drop anything `parse` throws,** not only a
+  `FormatException`: an `ArgumentError.value`, a `StateError` or a stack
+  trace `parse` wrote can carry the string as well. A bug inside `parse` is
+  refused as a value that is not `wanted`; that cost is accepted.
 
 Design note for checked_json 0.6.0. Round 3 of the design temper: rounds 1 and
 2 (`TEMPER.md`, RECAST 4 of 4 each time) are folded in, with Nick's decisions of
@@ -106,9 +110,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   `asList()`, `asParsed(X.parse, wanted)`) refuse with the empty path, and the
   walk that reached the value prefixes where it is, as `decoded` and
   `decodedList` already do. An empty-path refusal reads "the value is not …".
-- `asParsed` follows 0.5.1's `parsed` contract: a `parse` that returns null or
-  throws a `FormatException` is refused with `wanted`; the parser's own
-  exception, which may carry the value, is never passed on.
+- `asParsed` follows `parsed`'s contract: a `parse` that returns null or
+  throws anything is refused with `wanted`; what the parser threw, which may
+  carry the value, is never passed on.
 - Doors in: `JsonValue.decode(text)` (refusing exactly what `JsonObject.decode`
   refuses, any kind of value) and `JsonValue.parse(Object?)`, which returns
   `JsonNull` for a null input and Dart null only for something that isn't JSON

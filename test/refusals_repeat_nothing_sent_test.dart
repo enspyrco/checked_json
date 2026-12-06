@@ -75,6 +75,24 @@ final refusals = <String, void Function()>{
   'parsed, a parse that throws with the text in its message': () =>
       JsonObject.decode('{"a": "$secret"}')
           .parsed<int>('a', (s) => throw FormatException('bad $s'), 'a count'),
+  // A parse can carry the text in an Error as easily as in an Exception.
+  'parsed, a parse that throws an ArgumentError holding the text': () =>
+      JsonObject.decode('{"a": "$secret"}')
+          .parsed<int>('a', (s) => throw ArgumentError.value(s), 'a count'),
+  'parsed, a parse that throws a StateError holding the text': () =>
+      JsonObject.decode('{"a": "$secret"}')
+          .parsed<int>('a', (s) => throw StateError(s), 'a count'),
+  // Code outside our own lints can throw any object.
+  'parsed, a parse that throws a string': () =>
+      JsonObject.decode('{"a": "$secret"}')
+          // ignore: only_throw_errors
+          .parsed<int>('a', (s) => throw s, 'a count'),
+  'parsed, a parse that throws with a stack trace it wrote': () =>
+      JsonObject.decode('{"a": "$secret"}').parsed<int>(
+          'a',
+          (s) => Error.throwWithStackTrace(
+              StateError('bad'), StackTrace.fromString(s)),
+          'a count'),
   'oneOf': () => JsonObject.decode('{"a": "$secret"}')
       .oneOf<String>('a', const ['x', 'y'], (s) => s),
   'decoded': () => JsonObject.decode('{"a": {"b": "$secret"}}')
@@ -124,9 +142,11 @@ void main() {
     test('$name: refused without repeating anything sent', () {
       try {
         refuse();
-      } on FormatException catch (e) {
+      } on FormatException catch (e, trace) {
         expect(e.source, isNull, reason: 'source carries the text');
         expect(e.toString(), isNot(contains(secret)));
+        expect('$trace', isNot(contains(secret)),
+            reason: 'a trace the caller wrote is passed on');
         if (e is JsonFieldException) {
           expect('${e.path}', isNot(contains(secret)));
           expect(e.wanted, isNot(contains(secret)));

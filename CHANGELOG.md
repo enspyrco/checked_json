@@ -69,8 +69,11 @@ after these.
     an empty one is written `""`.
   - No `FormatException` from checked_json has a `source`, and text that
     isn't JSON is refused as "not JSON text". An offset still says where.
-  - `parsed` refuses a value its `parse` throws on, as `int.parse` does,
-    instead of letting that exception, which carries the value, through.
+  - `parsed` and `asParsed` refuse a value their `parse` throws anything on
+    (a `FormatException` as `int.parse` throws, an `ArgumentError`, a
+    `StateError`, a stack trace it wrote) instead of letting it through,
+    since any of them can carry the value. A bug inside `parse` is refused
+    the same way.
   - A reader still names the key it is given, so a dictionary read
     (`table.number(k)` over the sender's keys) can name a sender's key. The
     README says how to read one without.
