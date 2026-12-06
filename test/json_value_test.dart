@@ -100,6 +100,26 @@ void main() {
       expect(json.value('l').asList().length, 2);
     });
 
+    // A web build reads every whole number as an int, so these reach the int
+    // case there and the double case on the VM; both must refuse them.
+    test('asInteger reads up to 2^53 - 1 and refuses a whole number past it',
+        () {
+      expect(
+          JsonValue.decode('9007199254740991.0').asInteger(), 9007199254740991);
+      expect(JsonValue.decode('-9007199254740991e0').asInteger(),
+          -9007199254740991);
+      for (final text in [
+        '9007199254740993e0',
+        '9007199254740992.0',
+        '-9007199254740992.0',
+        '1e20',
+      ]) {
+        expect(() => JsonValue.decode(text).asInteger(),
+            throwsA(isA<JsonFieldException>()),
+            reason: text);
+      }
+    });
+
     test('refuse anything else, naming where the value was reached', () {
       expect(() => json.value('s').asInteger(),
           refusedAt('s', '`s` is not an integer'));
