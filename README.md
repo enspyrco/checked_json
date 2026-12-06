@@ -37,7 +37,10 @@ it:
   is not JSON, is JSON of another kind, has an object that names the same
   key twice, or has an integer past 2^53 - 1 in size, which a web build reads
   inexactly. A number written with a `.` or an exponent is a double and is
-  rounded to the nearest one, the same on every platform.
+  rounded to the nearest one, the same on every platform. One too large for
+  a double (`1e400`) is refused, and so is a fraction whose nearest double is
+  whole (`2.0000000000000001`, `1e-400`), which an integer read would
+  otherwise take; that also refuses `1.0000000000000001` in a double field.
 
   An API that writes a 64-bit id as a number, as GitHub does for a webhook
   delivery, can't be read exactly as a number on the web, so name the field
