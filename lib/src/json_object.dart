@@ -133,7 +133,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
 
   /// [text] decoded as a JSON object. A [FormatException] when it is not
   /// JSON, is JSON of another kind (a list, a string, a number, null), names
-  /// a key twice in one object, or has an integer past 2^53 - 1; see
+  /// a key twice in one object, has an integer past 2^53 - 1, or a number
+  /// too large for a double or written as a fraction a double reads as
+  /// whole; see
   /// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers], which also says how
   /// a field named in [integerFieldsAsStrings] is read: an integer there,
   /// such as a 64-bit id, comes back as a string of its digits.

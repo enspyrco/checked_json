@@ -37,7 +37,10 @@ it:
   is not JSON, is JSON of another kind, has an object that names the same
   key twice, or has an integer past 2^53 - 1 in size, which a web build reads
   inexactly. A number written with a `.` or an exponent is a double and is
-  rounded to the nearest one, the same on every platform.
+  rounded to the nearest one, the same on every platform. One too large for
+  a double (`1e400`) is refused, and so is a fraction whose nearest double is
+  whole (`2.0000000000000001`, `1e-400`), which an integer read would
+  otherwise take; that also refuses `1.0000000000000001` in a double field.
 
   An API that writes a 64-bit id as a number, as GitHub does for a webhook
   delivery, can't be read exactly as a number on the web, so name the field
@@ -53,7 +56,8 @@ it:
   ```
 - `JsonObject.parse(value)` for a value that is already decoded. Null when it
   is not a JSON object. A duplicate's value is already gone from a decoded
-  value, and a big integer already rounded on the web, so for wire text of
+  value, a big integer already rounded on the web, and a fraction like
+  `2.0000000000000001` already read as 2, so for wire text of
   any kind decode it with
   `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text)` rather than
   `jsonDecode`.
@@ -85,7 +89,9 @@ A few readers take a decoder's usual next step:
 
 - `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
   returns null or throws for an invalid string, refusing as `wanted` what it
-  refuses. Whatever it throws is dropped, since it may carry the string. It replaces the hand-written
+  refuses. Whatever it throws is dropped, since it may carry the string. A
+  `parse` that returns a `Future` is an `ArgumentError`, since what it fails
+  with would arrive after the read. It replaces the hand-written
   `Id.parse(json.string(k)) ?? (throw ...)`.
 - `oneOf(k, Case.values, (c) => c.wireName)` reads the field that names one
   of a fixed set, and its refusal lists every name it could have been.

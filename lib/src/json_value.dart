@@ -12,7 +12,8 @@ part of 'json_object.dart';
 sealed class JsonValue {
   /// [text] decoded as a JSON value of any kind, refusing what
   /// [JsonObject.decode] refuses (a key named twice, an integer past 2^53 -
-  /// 1, a number too large for a double, nesting past
+  /// 1, a number too large for a double or written as a fraction a double
+  /// reads as whole, nesting past
   /// [jsonObjectNestingLimit]) but accepting any kind of value.
   factory JsonValue.decode(
     String text, {
@@ -74,8 +75,9 @@ sealed class JsonValue {
   /// bug inside [parse] is refused as a value that is not [wanted], and a
   /// [JsonFieldException] from a [parse] that decodes the string as JSON
   /// itself is replaced too, since its path starts where that inner read
-  /// began. A [parse] that returns a `Future` is not covered: what that
-  /// Future fails with arrives after this returns.
+  /// began. A [parse] that returns a `Future` is an [ArgumentError] whatever
+  /// the string, since what that Future fails with would arrive after this
+  /// returns; the Future's own failure is dropped.
   T asParsed<T extends Object>(T? Function(String) parse, String wanted);
 }
 
@@ -136,6 +138,14 @@ mixin _ValueReaders on _Routed {
     } on Object {
       // Anything thrown may hold the string or a trace written from it.
       throw _notA(wanted);
+    }
+    // What a Future fails with would arrive after this returns, past the
+    // catch, so it is dropped and the parse is refused as the caller's
+    // mistake, outside the try so it is not taken for a refusal of the value.
+    if (value is Future<Object?>) {
+      value.ignore();
+      throw ArgumentError.value(
+          'a parse that returns a Future', 'parse', 'must return its value');
     }
     return value ?? (throw _notA(wanted));
   }

@@ -10,7 +10,7 @@ import 'dart:convert';
 const jsonObjectNestingLimit = 512;
 
 /// [text] decoded as any JSON value, as `jsonDecode` decodes it, except that
-/// three kinds of text are a [FormatException] instead:
+/// these kinds of text are a [FormatException] instead:
 ///
 /// - An object naming the same key twice, which `jsonDecode` keeps only the
 ///   last value of. Two keys are the same when they are the same once
@@ -20,6 +20,11 @@ const jsonObjectNestingLimit = 512;
 ///   2^53 - 1 (JavaScript's `Number.MAX_SAFE_INTEGER`). A web build reads it
 ///   as the nearest double, so `9007199254740993` comes out one less there
 ///   than on the VM.
+/// - A number too large for a double (`1e400`), which `jsonDecode` reads as
+///   infinity.
+/// - A number written as a fraction whose nearest double is whole
+///   (`2.0000000000000001`, `1e-400`), which an integer read would take as
+///   that whole number. Text written whole (`2.0`, `1.5e1`) is read.
 /// - Objects and lists nested more than [jsonObjectNestingLimit] deep, which
 ///   would end the program with a `StackOverflowError` in the first thing
 ///   that walks them. Every way into a `JsonObject` refuses the same.
@@ -27,7 +32,8 @@ const jsonObjectNestingLimit = 512;
 /// A number written with a `.` or an exponent is a double, and is rounded to
 /// the nearest one as `jsonDecode` rounds it, the same on every platform:
 /// `9007199254740993.0` decodes as `9007199254740992.0`, and digits past a
-/// double's precision are dropped.
+/// double's precision are dropped unless dropping them leaves a whole number
+/// (above).
 ///
 /// For wire text whose kind is not known until it is looked at, such as a
 /// list of objects:
@@ -115,8 +121,9 @@ void _refuseDeepNesting(String text) {
 }
 
 /// Throws a [FormatException] at the first key an object of [text] names a
-/// second time, or the first integer past 2^53 - 1 in size that is not the
-/// value of a field named in [asStrings]. [text] is JSON that `jsonDecode`
+/// second time, the first integer past 2^53 - 1 in size that is not the
+/// value of a field named in [asStrings], or the first number [_number]
+/// refuses for its double. [text] is JSON that `jsonDecode`
 /// has already accepted, so this walks its structure without checking its
 /// syntax again.
 ///
@@ -181,8 +188,9 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
 }
 
 /// The index just past the number starting at [start] in [text], and whether
-/// it is written as an integer; refusing, when [refuseUnsafe], an integer
-/// past 2^53 - 1 in size.
+/// it is written as an integer; refusing a number too large for a double, a
+/// fraction whose double is whole, and, when [refuseUnsafe], an integer past
+/// 2^53 - 1 in size.
 ({int end, bool isInteger}) _number(
   String text,
   int start, {
@@ -209,9 +217,25 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
   // which no JSON value is and jsonEncode refuses, so it is refused here,
   // where its offset is known. An integer that large is refused below, or
   // read as its digits.
-  if (!isInteger &&
-      !(double.tryParse(text.substring(start, i)) ?? 0).isFinite) {
-    throw FormatException('a number too large for a double', null, start);
+  if (!isInteger) {
+    // jsonDecode has accepted this text, so it parses; were it not to, it is
+    // refused rather than read as some number that would pass both checks.
+    final value = double.tryParse(text.substring(start, i)) ??
+        (throw FormatException('a number that is not a double', null, start));
+    if (!value.isFinite) {
+      throw FormatException('a number too large for a double', null, start);
+    }
+    // A fraction too fine for a double (`2.0000000000000001`), or too small
+    // (`1e-400`), becomes a whole double, which every integer reader would
+    // take; only here is the text still there to show it was a fraction.
+    if (value == value.truncateToDouble() &&
+        !_writtenWhole(text.substring(digitsStart, i))) {
+      throw FormatException(
+        'a fraction that a double reads as a whole number',
+        null,
+        start,
+      );
+    }
   }
   // JSON writes no leading zeros in an integer, so a longer run of digits is
   // a bigger number, and runs of the same length compare as strings do.
@@ -230,6 +254,40 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
 }
 
 bool _isDigit(int c) => c >= _zero && c <= _nine;
+
+/// Whether [number], a JSON number without its sign (`1.5e1`, `0.25`), is a
+/// whole number as written, read from its digits alone so no rounding can
+/// decide it: it is when no digit but a zero comes after the point once the
+/// exponent has moved it.
+///
+/// Each character is looked at a fixed number of times, since the text is
+/// the sender's and may be a number of any length.
+bool _writtenWhole(String number) {
+  var e = 0;
+  while (e < number.length &&
+      number.codeUnitAt(e) != _e &&
+      number.codeUnitAt(e) != _capitalE) {
+    e++;
+  }
+  final exponentText = e == number.length ? '0' : number.substring(e + 1);
+  // An exponent too long for an int moves the point past every digit, to
+  // the right or, when negative, to the left.
+  final exponent = int.tryParse(exponentText) ??
+      (exponentText.startsWith('-') ? -(1 << 31) : 1 << 31);
+  final point = number.indexOf('.');
+  final wholeDigits = point < 0 || point > e ? e : point;
+  // The last digit that is not a zero; the point is passed over.
+  var last = e - 1;
+  while (last >= 0 &&
+      (number.codeUnitAt(last) == _zero || number.codeUnitAt(last) == _dot)) {
+    last--;
+  }
+  // Only zeros: zero, which is whole wherever the point is.
+  if (last < 0) return true;
+  // The digits up to and including that one, not counting the point.
+  final significant = point >= 0 && point < last ? last : last + 1;
+  return significant <= wholeDigits + exponent;
+}
 
 /// 2^53 - 1, the largest integer that every double between it and zero
 /// stands for exactly, so a web build reads it as written.

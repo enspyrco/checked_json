@@ -85,6 +85,19 @@ after these.
 - `JsonObject.decode` refuses a number too large for a double (`1e400`),
   which `jsonDecode` reads as infinity. `of` and `parse` already refused one,
   and `jsonEncode` cannot write it.
+- `JsonObject.decode`, `JsonValue.decode` and
+  `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` refuse a number written
+  as a fraction whose nearest double is whole: `2.0000000000000001` (2),
+  `9007199254740990.6` (2^53 - 1) and `1e-400` (0), which every integer
+  reader would otherwise take as whole. The decoder doesn't know which fields
+  are doubles, so a double field loses the few such values too:
+  `1.0000000000000001` is refused, while `1.1000000000000001`, whose double
+  is not whole, is still read. Text written whole (`2.0`, `1.5e1`, `0e-5`)
+  is read as before.
+- `asParsed` and `parsed` refuse a `parse` that returns a `Future` with an
+  `ArgumentError`, whatever the string, and drop the Future's own failure:
+  what it fails with would arrive after the read returned, past the refusal
+  that keeps the value out of it.
 - On a web build, text nested past 512 levels is refused before
   `jsonDecode` runs. The browser's `jsonDecode` builds nested lists by
   recursion and ran out of stack before the depth check was reached.
