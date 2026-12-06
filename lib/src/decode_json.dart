@@ -209,9 +209,22 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
   // which no JSON value is and jsonEncode refuses, so it is refused here,
   // where its offset is known. An integer that large is refused below, or
   // read as its digits.
-  if (!isInteger &&
-      !(double.tryParse(text.substring(start, i)) ?? 0).isFinite) {
-    throw FormatException('a number too large for a double', null, start);
+  if (!isInteger) {
+    final value = double.tryParse(text.substring(start, i)) ?? 0;
+    if (!value.isFinite) {
+      throw FormatException('a number too large for a double', null, start);
+    }
+    // A fraction too fine for a double (`2.0000000000000001`), or too small
+    // (`1e-400`), becomes a whole double, which every integer reader would
+    // take; only here is the text still there to show it was a fraction.
+    if (value == value.truncateToDouble() &&
+        !_writtenWhole(text.substring(digitsStart, i))) {
+      throw FormatException(
+        'a fraction that a double reads as a whole number',
+        null,
+        start,
+      );
+    }
   }
   // JSON writes no leading zeros in an integer, so a longer run of digits is
   // a bigger number, and runs of the same length compare as strings do.
@@ -230,6 +243,25 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
 }
 
 bool _isDigit(int c) => c >= _zero && c <= _nine;
+
+/// Whether [number], a JSON number without its sign (`1.5e1`, `0.25`), is a
+/// whole number as written, read from its digits alone so no rounding can
+/// decide it: it is when no digit but a zero comes after the point once the
+/// exponent has moved it.
+bool _writtenWhole(String number) {
+  final e = number.indexOf(RegExp('[eE]'));
+  final mantissa = e < 0 ? number : number.substring(0, e);
+  final exponentText = e < 0 ? '0' : number.substring(e + 1);
+  // An exponent too long for an int moves the point past every digit.
+  final exponent = int.tryParse(exponentText) ??
+      (exponentText.startsWith('-') ? -(1 << 31) : 1 << 31);
+  final point = mantissa.indexOf('.');
+  final whole = point < 0 ? mantissa : mantissa.substring(0, point);
+  final significant =
+      mantissa.replaceFirst('.', '').replaceFirst(RegExp(r'0+$'), '');
+  // Only zeros: zero, which is whole wherever the point is.
+  return significant.isEmpty || significant.length <= whole.length + exponent;
+}
 
 /// 2^53 - 1, the largest integer that every double between it and zero
 /// stands for exactly, so a web build reads it as written.

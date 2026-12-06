@@ -121,6 +121,18 @@ void main() {
       expect(json.value('s').asParsed((s) => s.length, 'a word'), 1);
     });
 
+    // The Future fails later with int.parse's FormatException, which holds
+    // the string; left unhandled, it would fail this test from outside.
+    test('asParsed refuses a parse that returns a Future', () {
+      const secret = 'PLANTED-sk-9f2c';
+      expect(
+        () => JsonValue.decode('"$secret"')
+            .asParsed<Future<int>>((s) async => int.parse(s), 'a count'),
+        throwsA(isA<ArgumentError>()
+            .having((e) => '$e', 'text', isNot(contains(secret)))),
+      );
+    });
+
     test('value refuses an absent field and valueOrNull reads it as null', () {
       expect(
           () => json.value('gone'), refusedAt('gone', '`gone` is not present'));
