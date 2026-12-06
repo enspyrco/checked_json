@@ -113,6 +113,24 @@ void main() {
         reason: text,
       );
     }
+    expect(
+        () => decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
+            '[2.0000000000000001]'),
+        throwsFormatException);
+    expect(() => JsonObject.decode('{"n": 2.0000000000000001}'),
+        throwsFormatException);
+  });
+
+  // Checking a long fraction digit by digit must take time in proportion to
+  // its length; a search that restarts at every zero took 47 s on this text.
+  // The decode runs synchronously, so a test timeout could not stop it: the
+  // time is measured instead.
+  test('a fraction of 80,000 digits is judged quickly', () {
+    final zeros = '0' * 80000;
+    final clock = Stopwatch()..start();
+    expect(() => JsonValue.decode('[1.${zeros}1]'), throwsFormatException);
+    expect(JsonValue.decode('[1.$zeros]').asList().single.asNumber(), 1.0);
+    expect(clock.elapsed, lessThan(const Duration(seconds: 5)));
   });
 
   test('a number written whole, or a fraction a double keeps, is read', () {

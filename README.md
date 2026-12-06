@@ -56,7 +56,8 @@ it:
   ```
 - `JsonObject.parse(value)` for a value that is already decoded. Null when it
   is not a JSON object. A duplicate's value is already gone from a decoded
-  value, and a big integer already rounded on the web, so for wire text of
+  value, a big integer already rounded on the web, and a fraction like
+  `2.0000000000000001` already read as 2, so for wire text of
   any kind decode it with
   `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text)` rather than
   `jsonDecode`.
@@ -88,7 +89,9 @@ A few readers take a decoder's usual next step:
 
 - `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
   returns null or throws for an invalid string, refusing as `wanted` what it
-  refuses. Whatever it throws is dropped, since it may carry the string. It replaces the hand-written
+  refuses. Whatever it throws is dropped, since it may carry the string. A
+  `parse` that returns a `Future` is an `ArgumentError`, since what it fails
+  with would arrive after the read. It replaces the hand-written
   `Id.parse(json.string(k)) ?? (throw ...)`.
 - `oneOf(k, Case.values, (c) => c.wireName)` reads the field that names one
   of a fixed set, and its refusal lists every name it could have been.
