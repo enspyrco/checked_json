@@ -71,11 +71,11 @@ sealed class JsonValue {
   /// anything at all. What it throws is not passed on, since `int.parse` and
   /// its kind carry the value they refused, and an [ArgumentError], a
   /// [StateError] or a stack trace [parse] wrote can carry it as well. So a
-  /// bug inside [parse] is refused as a value that is not [wanted]. Nor is a
-  /// [JsonFieldException]
-  /// from a [parse] that decodes the string as JSON itself: its path starts
-  /// where that inner read began, so passed on it would name the wrong
-  /// place, and this refusal names the right one.
+  /// bug inside [parse] is refused as a value that is not [wanted], and a
+  /// [JsonFieldException] from a [parse] that decodes the string as JSON
+  /// itself is replaced too, since its path starts where that inner read
+  /// began. A [parse] that returns a `Future` is not covered: what that
+  /// Future fails with arrives after this returns.
   T asParsed<T extends Object>(T? Function(String) parse, String wanted);
 }
 

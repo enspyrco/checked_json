@@ -142,9 +142,11 @@ void main() {
     test('$name: refused without repeating anything sent', () {
       try {
         refuse();
-      } on FormatException catch (e) {
+      } on FormatException catch (e, trace) {
         expect(e.source, isNull, reason: 'source carries the text');
         expect(e.toString(), isNot(contains(secret)));
+        expect('$trace', isNot(contains(secret)),
+            reason: 'a trace the caller wrote is passed on');
         if (e is JsonFieldException) {
           expect('${e.path}', isNot(contains(secret)));
           expect(e.wanted, isNot(contains(secret)));
