@@ -627,9 +627,11 @@ String _stringKey(Object? key, List<_Step> at) => key is String
 /// web build reads every whole number), but never `3.5`; null for anything
 /// else. A double is taken only below 2^53 in size, where it stands for one
 /// whole number: 2^53 is also what `9007199254740993.0` decodes to, and far
-/// past it `toInt` clamps to the biggest int without saying so.
+/// past it `toInt` clamps to the biggest int without saying so. A web
+/// build's int is that same double, so there an int is held to the same
+/// size.
 int? wholeNumber(Object? v) => switch (v) {
-      final int n => n,
+      final int n when !_intsAreDoubles || n > -_twoTo53 && n < _twoTo53 => n,
       final double d
           when d == d.truncateToDouble() && d > -_twoTo53 && d < _twoTo53 =>
         d.toInt(),
@@ -640,3 +642,7 @@ int? wholeNumber(Object? v) => switch (v) {
 /// number. JavaScript's `Number.MAX_SAFE_INTEGER` is one less, for the same
 /// reason.
 const _twoTo53 = 9007199254740992.0;
+
+/// Whether an int is a double, as on a web build, where `0` and `0.0` are
+/// one value.
+const _intsAreDoubles = identical(0, 0.0);

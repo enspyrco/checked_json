@@ -100,6 +100,44 @@ void main() {
       expect(json.value('l').asList().length, 2);
     });
 
+    // A web build reads every whole number as an int, so these reach the int
+    // case there and the double case on the VM; both must refuse them.
+    test('asInteger reads up to 2^53 - 1 and refuses a whole number past it',
+        () {
+      expect(
+          JsonValue.decode('9007199254740991.0').asInteger(), 9007199254740991);
+      expect(JsonValue.decode('-9007199254740991e0').asInteger(),
+          -9007199254740991);
+      for (final text in [
+        '9007199254740993e0',
+        '9007199254740992.0',
+        '-9007199254740992.0',
+        '1e20',
+      ]) {
+        expect(() => JsonValue.decode(text).asInteger(),
+            throwsA(isA<JsonFieldException>()),
+            reason: text);
+        expect(() => JsonObject.decode('{"n": $text}').integer('n'),
+            throwsA(isA<JsonFieldException>()),
+            reason: text);
+      }
+    });
+
+    // 2^60, an int our own code built. On the VM it is exact; on the web it
+    // is a double that also stands for its neighbours.
+    const twoTo60 = 1152921504606846976;
+
+    test('asInteger reads an int past 2^53 built in code, on the VM', () {
+      expect(JsonValue.parse(twoTo60).asInteger(), twoTo60);
+      expect(wholeNumber(-twoTo60), -twoTo60);
+    }, testOn: 'vm');
+
+    test('asInteger refuses an int past 2^53 built in code, on the web', () {
+      expect(() => JsonValue.parse(twoTo60).asInteger(),
+          throwsA(isA<JsonFieldException>()));
+      expect(wholeNumber(-twoTo60), isNull);
+    }, testOn: 'browser');
+
     test('refuse anything else, naming where the value was reached', () {
       expect(() => json.value('s').asInteger(),
           refusedAt('s', '`s` is not an integer'));

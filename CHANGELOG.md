@@ -94,6 +94,12 @@ after these.
   `1.0000000000000001` is refused, while `1.1000000000000001`, whose double
   is not whole, is still read. Text written whole (`2.0`, `1.5e1`, `0e-5`)
   is read as before.
+- On a web build, `wholeNumber`, `integer` and `asInteger` refuse a whole
+  number at or past 2^53 in size (`9007199254740993e0`, `1e20`), as the VM
+  does for decoded text. A web build reads every whole number as an int, so the size limit
+  that applied to a double never ran there, and `9007199254740993e0` was
+  read as 2^53. On the VM an int is exact, so one built in code past 2^53
+  is still read; on the web it is refused, as the double it is.
 - `asParsed` and `parsed` refuse a `parse` that returns a `Future` with an
   `ArgumentError`, whatever the string, and drop the Future's own failure:
   what it fails with would arrive after the read returned, past the refusal
