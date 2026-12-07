@@ -289,7 +289,9 @@ you're meant to catch, not a programming bug. Code that already catches
   `3` or `3.0` (as some writers spell one, and as a web build reads every
   whole number) but never `3.5`. A double is taken only when its size is
   strictly below 2^53, where it stands for one whole number; 2^53 itself is
-  refused, because `9007199254740993.0` decodes to it too.
+  refused, because `9007199254740993.0` decodes to it too. A web build's
+  int is such a double, so there an int is held to the same size; on the
+  VM an int is exact, and one your code built past 2^53 is read.
 - **Nested values are not deep-checked up front.** A door checks that the
   value is an object; each field is checked when its reader reads it.
 - **Nesting stops at 512 levels.** An object holds at most
