@@ -244,8 +244,9 @@ Parse the key with a `parse` that returns null for a bad one, as above. One
 that throws, as `int.parse` does, carries the key in its exception, and the
 key is the sender's.
 
-A position counts fields in the order they were decoded, so it says where a
-field is in this text, not which field it is. Two keys that parse to the same
+A position counts fields in the order the object holds them, sorted by key
+(below), not the order the sender wrote them, so `{1}` is the second key in
+that order. Two keys that parse to the same
 thing are the caller's to refuse, by their two positions. Inside `strictly`,
 `decodedFields` counts every field as read.
 
@@ -275,6 +276,16 @@ you're meant to catch, not a programming bug. Code that already catches
   `withFields` copy what they're given, so the caller's map can go on
   changing without reaching it. `decode` copies nothing: the map it wraps
   was never seen by anyone else.
+- **A `JsonObject` holds only the RFC 8785 form, so `jsonEncode` writes
+  canonical bytes.** Keys are sorted by UTF-16 code unit, all the way down,
+  whatever order they were sent or written in, and a whole double under
+  2^53 is held as the int it equals (`1.0` is `1`, `-0.0` is `0`).
+  Fractions, whole numbers from 1e21, and strings were already written as
+  RFC 8785 writes them. A whole number from 2^53 to 1e21 has no one form
+  and is refused: `decode` by its offset, `of` and `parse` by its path. So
+  `sha256(utf8.encode(jsonEncode(obj)))` is a hash of the canonical form,
+  with no second writer to forget. Lone surrogates and noncharacters are
+  not refused yet.
 - **Two objects are equal when their fields are.** Fields compare in any
   order, all the way down, with `1` equal to `1.0` as in Dart. A
   `JsonObject` never equals a plain map with the same fields. A
@@ -297,8 +308,9 @@ you're meant to catch, not a programming bug. Code that already catches
   whole number) but never `3.5`. A double is taken only when its size is
   strictly below 2^53, where it stands for one whole number; 2^53 itself is
   refused, because `9007199254740993.0` decodes to it too. A web build's
-  int is such a double, so there an int is held to the same size; on the
-  VM an int is exact, and one your code built past 2^53 is read.
+  int is such a double, so there an int is held to the same size. A whole
+  number from 2^53 to 1e21 never gets into a `JsonObject` at all, int or
+  double, VM or web (above).
 - **Nested values are not deep-checked up front.** A door checks that the
   value is an object; each field is checked when its reader reads it.
 - **Nesting stops at 512 levels.** An object holds at most

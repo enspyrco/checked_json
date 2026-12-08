@@ -178,9 +178,10 @@ mixin _JsonFieldReaders on _Routed {
   /// Two keys that parse to the same thing are the caller's to refuse, by
   /// their two positions.
   ///
-  /// A position counts fields in the order they were decoded, so it says
-  /// where a field is in this decoded text, and not who it is: the same
-  /// field can have another position after the object is written again.
+  /// A position counts fields in the order the object holds them, sorted
+  /// by key as RFC 8785 sorts, not the order the sender wrote them: `{1}`
+  /// is the second key in that order. It names a field without repeating
+  /// its key, and it is the same for the same keys however they were sent.
   ///
   /// Inside [JsonObject.strictly], every field counts as read.
   List<({FieldPath where, String key, T value})> decodedFields<T>(
