@@ -27,12 +27,20 @@ mixin _JsonFieldReaders on _Routed {
   /// readers, and an absent field is refused as one of the wrong kind.
   JsonValue _field(String k) => _valueAt(_lookup(k), [..._route, _Named(k)]);
 
+  // A key a reader is given goes into the path a refusal prints, so each
+  // reader's key is @mustBeConst: a key from the sender is read with
+  // decodedFields, which names a field by its position instead. The OrNull
+  // twins below call the private lookups, since a parameter is no constant.
+
   /// The field as a [JsonValue], to read with its `as` readers or to pass
   /// on as a value already decoded. A field present as null is [JsonNull];
   /// an absent one is refused.
-  JsonValue value(String k) =>
+  JsonValue value(@mustBeConst String k) => _present(k);
+  JsonValue? valueOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _present(k);
+
+  JsonValue _present(String k) =>
       _contains(k) ? _field(k) : throw _refused(k, 'present');
-  JsonValue? valueOrNull(String k) => _lookup(k) == null ? null : value(k);
 
   /// Whether [k] is present, even with a null value.
   bool has(String k) => _contains(k);
@@ -42,52 +50,62 @@ mixin _JsonFieldReaders on _Routed {
   /// inside is a [JsonObject], and a list refuses changes.
   Object? raw(String k) => _lookup(k);
 
-  String string(String k) => _field(k).asString();
-  String? stringOrNull(String k) => _lookup(k) == null ? null : string(k);
+  String string(@mustBeConst String k) => _field(k).asString();
+  String? stringOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _field(k).asString();
 
   /// A whole number, as [wholeNumber] reads one.
-  int integer(String k) => _field(k).asInteger();
-  int? integerOrNull(String k) => _lookup(k) == null ? null : integer(k);
+  int integer(@mustBeConst String k) => _field(k).asInteger();
+  int? integerOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _field(k).asInteger();
 
   /// Any finite number, `3` or `3.5`. JSON has no infinity, but a literal
   /// too large for a double (`1e400`) decodes as one, and `toInt` throws on
   /// it.
-  num number(String k) => _field(k).asNumber();
-  num? numberOrNull(String k) => _lookup(k) == null ? null : number(k);
+  num number(@mustBeConst String k) => _field(k).asNumber();
+  num? numberOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _field(k).asNumber();
 
-  bool boolean(String k) => _field(k).asBoolean();
-  bool? booleanOrNull(String k) => _lookup(k) == null ? null : boolean(k);
+  bool boolean(@mustBeConst String k) => _field(k).asBoolean();
+  bool? booleanOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _field(k).asBoolean();
 
   /// The nested object, a plain [JsonObject]: inside a [JsonObject.strictly]
   /// its own fields are not recorded, so it is strict only if whatever reads
   /// it uses [JsonObject.strictly] too.
-  JsonObject object(String k) => _field(k).asObject();
-  JsonObject? objectOrNull(String k) => _lookup(k) == null ? null : object(k);
+  JsonObject object(@mustBeConst String k) => _field(k).asObject();
+  JsonObject? objectOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _field(k).asObject();
 
   /// The field's list itself, which refuses changes.
-  List<Object?> list(String k) => _list(k, 'a list');
-  List<Object?>? listOrNull(String k) => _lookup(k) == null ? null : list(k);
+  List<Object?> list(@mustBeConst String k) => _list(k, 'a list');
+  List<Object?>? listOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _list(k, 'a list');
 
   /// The list of strings at [k]. An element that is not one is refused by
   /// its place: `tags[3]`.
-  List<String> strings(String k) => List.unmodifiable([
+  List<String> strings(@mustBeConst String k) => _strings(k);
+  List<String>? stringsOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _strings(k);
+
+  List<String> _strings(String k) => List.unmodifiable([
         for (final (i, x) in _list(k, 'a list of strings').indexed)
           x is String
               ? x
               : throw JsonFieldException._at(
                   [..._route, _Named(k), _Element(i)], 'a string'),
       ]);
-  List<String>? stringsOrNull(String k) =>
-      _lookup(k) == null ? null : strings(k);
 
   /// The list of objects at [k], each knowing its place. An element that is
   /// not one is refused by its place: `quotes[3]`.
-  List<JsonObject> objects(String k) => List.unmodifiable([
+  List<JsonObject> objects(@mustBeConst String k) => _objects(k);
+  List<JsonObject>? objectsOrNull(@mustBeConst String k) =>
+      _lookup(k) == null ? null : _objects(k);
+
+  List<JsonObject> _objects(String k) => List.unmodifiable([
         for (final (i, x) in _list(k, 'a list of objects').indexed)
           _valueAt(x, [..._route, _Named(k), _Element(i)]).asObject(),
       ]);
-  List<JsonObject>? objectsOrNull(String k) =>
-      _lookup(k) == null ? null : objects(k);
 
   /// The string field [k] read by [parse], such as an id type's or an enum's
   /// `parse`. A [JsonFieldException] saying it should have been [wanted]
@@ -95,24 +113,24 @@ mixin _JsonFieldReaders on _Routed {
   /// refuses, by returning null or by throwing anything. What it throws is
   /// not passed on, as [JsonValue.asParsed] says.
   T parsed<T extends Object>(
-    String k,
+    @mustBeConst String k,
     T? Function(String) parse,
     String wanted,
   ) =>
       _field(k).asParsed(parse, wanted);
 
   T? parsedOrNull<T extends Object>(
-    String k,
+    @mustBeConst String k,
     T? Function(String) parse,
     String wanted,
   ) =>
-      _lookup(k) == null ? null : parsed(k, parse, wanted);
+      _lookup(k) == null ? null : _field(k).asParsed(parse, wanted);
 
   /// The one of [values] whose [name] is the string field [k], as a marker
   /// that says which kind of value an object holds is read. Otherwise a
   /// [JsonFieldException] listing every name it could have been.
   T oneOf<T extends Object>(
-    String k,
+    @mustBeConst String k,
     Iterable<T> values,
     String Function(T) name,
   ) {
@@ -130,20 +148,23 @@ mixin _JsonFieldReaders on _Routed {
   /// The nested object at [k] decoded by [fromJson], which is handed it as
   /// [object] hands it out, so a refusal from its readers names the whole
   /// path: `quote.text`, not `text`.
-  T decoded<T>(String k, T Function(JsonObject) fromJson) =>
-      fromJson(object(k));
+  T decoded<T>(@mustBeConst String k, T Function(JsonObject) fromJson) =>
+      fromJson(_field(k).asObject());
 
   T? decodedOrNull<T extends Object>(
-    String k,
+    @mustBeConst String k,
     T Function(JsonObject) fromJson,
   ) =>
-      _lookup(k) == null ? null : decoded(k, fromJson);
+      _lookup(k) == null ? null : fromJson(_field(k).asObject());
 
   /// Each object in the list at [k] decoded by [fromJson], handed each as
   /// [objects] hands it out, so a refusal names `quotes[2].text`. The list
   /// refuses changes.
-  List<T> decodedList<T>(String k, T Function(JsonObject) fromJson) =>
-      List.unmodifiable([for (final o in objects(k)) fromJson(o)]);
+  List<T> decodedList<T>(
+    @mustBeConst String k,
+    T Function(JsonObject) fromJson,
+  ) =>
+      List.unmodifiable([for (final o in _objects(k)) fromJson(o)]);
 
   /// Every field of this object, for one used as a dictionary, whose keys
   /// are data rather than names the code knows (a table keyed by address or

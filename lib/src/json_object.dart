@@ -1,5 +1,7 @@
 import 'dart:collection';
 
+import 'package:meta/meta.dart' show mustBeConst;
+
 import 'decode_json.dart';
 
 part 'json_field_readers.dart';
@@ -373,8 +375,10 @@ final class FieldPath {
 
   final List<_Step> _steps;
 
-  /// The field the code names [name], inside this one.
-  FieldPath named(String name) => FieldPath._([..._steps, _Named(name)]);
+  /// The field the code names [name], inside this one. A key from the
+  /// sender is no name the code knows: refuse it by [position].
+  FieldPath named(@mustBeConst String name) =>
+      FieldPath._([..._steps, _Named(name)]);
 
   /// The list element at [index], inside this one.
   FieldPath element(int index) => FieldPath._([..._steps, _Element(index)]);

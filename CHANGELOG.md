@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.1
+
+- A reader's key, and `FieldPath.named`'s name, is `@mustBeConst` (from
+  package:meta, now a dependency). A refusal prints that key in its path,
+  so a variable holding a key the sender wrote would put the sender's text in
+  the refusal. The analyzer now warns where the key is not a constant:
+  `non_const_argument_for_const_parameter`. `has` and `raw`, which refuse
+  nothing, are unchanged, as are the `wanted` phrases.
+- **This can turn a dependent's `dart analyze` red** without a change on its
+  side, since `dart analyze` fails on a warning. Two kinds of code warn:
+  - A dictionary read by the sender's keys, `for (final k in o.keys) o.string(k)`.
+    Read it with `decodedFields`, which names a field by its position.
+  - A helper that takes a key and reads it,
+    `T read(JsonObject j, String k) => j.string(k)`. Hand it the value
+    instead (`read(j.value('name'))`), or read where the key is written.
+  Both rewrites work on 0.6.0 too, so they can land before this does.
+
 ## 0.6.0
 
 Breaking. It also carries the refusal changes once planned as 0.5.1, listed

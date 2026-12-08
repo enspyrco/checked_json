@@ -195,9 +195,12 @@ writing the path twice.
 
 Three things a refusal can still name, because the code handed them over:
 
-- The key passed to a reader, or to `FieldPath.named`. For an object used as
-  a dictionary, whose keys are the sender's, `table.number(k)` names `k`;
-  read one with `decodedFields` instead.
+- The key passed to a reader, or to `FieldPath.named`. That key is marked
+  `@mustBeConst`, so the analyzer warns at `table.number(k)` when `k` is a
+  variable, and `dart analyze` fails on a warning. A key the code knows is a
+  literal or a `const`; an object used as a dictionary, whose keys are the
+  sender's, is read with `decodedFields`. A helper that takes a key and
+  reads it warns too: hand it the value, read where the key is written.
 - The keys of a map passed to `of`, `withFields` or `MutableJsonObject`,
   which are for objects our own code builds (`createdAt is not a JSON
   value`). A value from outside goes through `parse`.
