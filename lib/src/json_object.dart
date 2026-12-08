@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:meta/meta.dart' show mustBeConst;
 
+import 'canonical_number.dart';
 import 'decode_json.dart';
 
 part 'json_field_readers.dart';
@@ -46,9 +47,10 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
     implements JsonValue {
   const JsonObject._(this._fields, this._depth, [this._route = const []]);
 
-  /// [fields], already frozen, as a [JsonObject] whose depth is measured.
+  /// [fields], already frozen, as a [JsonObject] whose depth is measured,
+  /// held with its keys in RFC 8785's order.
   JsonObject._frozen(Map<String, Object?> fields)
-      : this._(fields, 1 + _deepestValue(fields.values));
+      : this._(_sortedByKey(fields), 1 + _deepestValue(fields.values));
 
   final Map<String, Object?> _fields;
 
@@ -85,8 +87,13 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// Anything else (a `DateTime`, `NaN`) is a [JsonFieldException] whose
   /// [JsonFieldException.path] is where it is (`a.b[2]`), raised here
   /// rather than by a later `jsonEncode`. A key that is not a string is
-  /// never turned into one, since `1` and `'1'` would then collide. Field
-  /// and list order are kept.
+  /// never turned into one, since `1` and `'1'` would then collide.
+  ///
+  /// Each object is held in RFC 8785's form, so `jsonEncode` writes the
+  /// canonical bytes: keys sorted by UTF-16 code unit, whatever order they
+  /// were given in, and a whole double under 2^53 as the int it equals
+  /// (`1.0` is `1`). A whole number from 2^53 to 1e21 has no such form and
+  /// is refused. List order is kept.
   ///
   /// A [JsonObject] inside is kept as it is, since it cannot change.
   ///
@@ -238,9 +245,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   @override
   Iterable<MapEntry<String, Object?>> _allFields() => _fields.entries;
 
-  /// This object with [more] laid over it: a new field is added after the
-  /// existing ones, and one already present takes the new value in place.
-  /// [more] is copied as [JsonObject.of] copies a map.
+  /// This object with [more] laid over it: a new field is added, and one
+  /// already present takes the new value. [more] is copied as
+  /// [JsonObject.of] copies a map, and the keys are held sorted as there.
   ///
   /// The result is an object built by code, not reached by a read, so it
   /// starts a new read: a refusal from its readers names its fields from
@@ -384,7 +391,8 @@ final class FieldPath {
   FieldPath element(int index) => FieldPath._([..._steps, _Element(index)]);
 
   /// The field at [index] among the fields of this object, for one whose
-  /// keys are data, counted in the order they were decoded.
+  /// keys are data, counted in the order the object holds them: by key, as
+  /// RFC 8785 sorts.
   FieldPath position(int index) => FieldPath._([..._steps, _Positioned(index)]);
 
   /// Whether this is where the read began.
@@ -544,7 +552,8 @@ Object? _frozen(
 ) =>
     switch (value) {
       null || bool() || String() => value,
-      final num n when n.isFinite => n,
+      final num n when n.isFinite => canonicalNumber(n) ??
+          (throw JsonFieldException._at(at, canonicalNumberWanted)),
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
         throw _tooDeep(at),
       final JsonObject o => o._unrouted,
@@ -571,11 +580,12 @@ JsonFieldException _tooDeep(List<_Step> at) => JsonFieldException._at(
     at, 'within $jsonObjectNestingLimit levels of objects and lists');
 
 /// [m], fresh from [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] and
-/// seen by no one else, as a [JsonObject] without copying it: each object
-/// inside is wrapped in place, and each list is wrapped in a view that
-/// refuses changes. That decoder has already refused anything nested past
+/// seen by no one else, as a [JsonObject]: each object inside is wrapped in
+/// place, and each list is wrapped in a view that refuses changes. That
+/// decoder has already refused anything nested past
 /// [jsonObjectNestingLimit], so this recursion is bounded, and any number
-/// too large for a double, so every number here is finite.
+/// too large for a double or one [canonicalNumber] has no form for, so
+/// every number here is finite and has one.
 JsonObject _wrapDecodedObject(Map<String, Object?> m) {
   m.updateAll((_, v) => _wrapDecoded(v));
   return JsonObject._frozen(m);
@@ -590,9 +600,26 @@ Object? _wrapDecoded(Object? v) {
         l[i] = _wrapDecoded(l[i]);
       }
       return UnmodifiableListView(l);
+    // A whole double the decoder read (`2.0`) is kept as the int it equals.
+    case final double d:
+      return canonicalNumber(d);
     default:
       return v;
   }
+}
+
+/// [fields] with their keys in the order RFC 8785 writes them: by UTF-16
+/// code unit, as [String.compareTo] compares. Already in order, it is
+/// [fields] itself.
+Map<String, Object?> _sortedByKey(Map<String, Object?> fields) {
+  final keys = fields.keys.toList();
+  for (var i = 1; i < keys.length; i++) {
+    if (keys[i - 1].compareTo(keys[i]) > 0) {
+      keys.sort();
+      return Map.unmodifiable({for (final k in keys) k: fields[k]});
+    }
+  }
+  return fields;
 }
 
 /// Whether [a] and [b] are the same JSON value: objects by their fields in
@@ -635,17 +662,12 @@ String _stringKey(Object? key, List<_Step> at) => key is String
 /// build's int is that same double, so there an int is held to the same
 /// size.
 int? wholeNumber(Object? v) => switch (v) {
-      final int n when !_intsAreDoubles || n > -_twoTo53 && n < _twoTo53 => n,
+      final int n when !_intsAreDoubles || n > -twoTo53 && n < twoTo53 => n,
       final double d
-          when d == d.truncateToDouble() && d > -_twoTo53 && d < _twoTo53 =>
+          when d == d.truncateToDouble() && d > -twoTo53 && d < twoTo53 =>
         d.toInt(),
       _ => null,
     };
-
-/// 2^53, the first size at which a double no longer pins down one whole
-/// number. JavaScript's `Number.MAX_SAFE_INTEGER` is one less, for the same
-/// reason.
-const _twoTo53 = 9007199254740992.0;
 
 /// Whether an int is a double, as on a web build, where `0` and `0.0` are
 /// one value.
