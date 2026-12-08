@@ -66,6 +66,10 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   @override
   Map<String, Object?> toJson() => this;
 
+  @override
+  JsonObject under(@mustBeConst String name) =>
+      _reachedBy([_Named(name), ..._route]);
+
   /// These fields, reached by [route].
   JsonObject _reachedBy(List<_Step> route) =>
       JsonObject._(_fields, _depth, List.unmodifiable(route));

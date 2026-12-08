@@ -49,6 +49,15 @@ sealed class JsonValue {
   /// is handed keeps the route it was reached by, which is still true.
   FieldPath get path;
 
+  /// This value, found under [name]: the same value, with [name] in front
+  /// of its [path], for a value the code holds inside something it names
+  /// that is not a key on the wire (a logbook entry's `decided`, a
+  /// program's `input`). A refusal from it, and from every value read from
+  /// it, starts with that name: `decided.decision.path`.
+  ///
+  /// [name] is the code's, never the sender's, as a reader's key is.
+  JsonValue under(@mustBeConst String name);
+
   /// The plain value, as `jsonEncode` writes it, which calls this.
   Object? toJson();
 
@@ -99,6 +108,9 @@ mixin _ValueReaders on _Routed {
 
   JsonFieldException _notA(String wanted) =>
       JsonFieldException._at(_route, wanted);
+
+  JsonValue under(@mustBeConst String name) =>
+      _valueAt(_held, [_Named(name), ..._route]);
 
   String asString() => switch (_held) {
         final String s => s,
