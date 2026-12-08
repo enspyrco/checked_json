@@ -1,6 +1,42 @@
 # Changelog
 
-## 0.6.1
+## 0.7.0
+
+Breaking. A `JsonObject` holds only the RFC 8785 (JSON Canonicalization
+Scheme) form of its fields, so plain `jsonEncode` writes the canonical bytes:
+`sha256(utf8.encode(jsonEncode(obj)))` is a hash of the canonical form, with
+no second writer to forget. It also carries the changes once planned as
+0.6.1, which never shipped, listed after these.
+
+- **Keys are sorted by UTF-16 code unit** (as `String.compareTo` compares,
+  and as RFC 8785 section 3.2.3 sorts), all the way down, by every door:
+  `of`, `parse`, `decode`, `withFields`, `merge` and `MutableJsonObject`.
+  Field order was kept until now, and documented, so code or a test that
+  reads `keys`, `entries` or `jsonEncode`'s text in the order it wrote them
+  sees the sorted order instead. `==` already ignored order.
+- **`decodedFields` counts positions in that sorted order**, so `{1}` is
+  the second key by sort, not the second the sender wrote. It still never
+  repeats a key, and it is now the same for the same keys however they
+  were sent.
+- **A whole double under 2^53 is held as the int it equals**: `1.0` is `1`,
+  `-0.0` is `0`, so `jsonEncode` writes no `.0`. `number` and `asNumber`
+  return `num` as before; code that tested `is double` on a stored `2.0`
+  now sees an `int`.
+- **A whole number from 2^53 to 1e21 in size is refused**, int or double,
+  on the VM and the web alike: `decode` with a `FormatException` at its
+  offset (`a whole number from 2^53 to 1e21 in size`), `of` and `parse` with
+  a `JsonFieldException` at its path. A double there stands for its
+  neighbours (`9007199254740993.0` decoded as 2^53, silently), and
+  `jsonEncode` writes it with a `.0` RFC 8785 leaves off. On the VM an int
+  your code built past 2^53 (a nanosecond timestamp, a 64-bit id) was
+  accepted until now and is refused: send it as a string. Fractions, and
+  whole numbers from 1e21 (`1e+21`, `1e+300`), are kept as they were;
+  `jsonEncode` already writes them as RFC 8785 does.
+- Strings needed no change: `jsonEncode` already escapes as RFC 8785 does.
+  Lone surrogates and noncharacters, which RFC 8785's I-JSON input rule
+  likely forbids, are not refused yet.
+
+### Carried from 0.6.1: `under(name)`, and a reader's key must be a constant
 
 - `under(name)` on any `JsonValue` (a `JsonObject` stays one): the same
   value with a name the code knows in front of its path, for a record held

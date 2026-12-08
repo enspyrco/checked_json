@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'canonical_number.dart';
+
 /// The most objects and lists one inside another, counting the outermost:
 /// `{"a": [{}]}` is 3 deep. [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers]
 /// and every way into a `JsonObject` refuse anything deeper with a
@@ -232,6 +234,16 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         !_writtenWhole(text.substring(digitsStart, i))) {
       throw FormatException(
         'a fraction that a double reads as a whole number',
+        null,
+        start,
+      );
+    }
+    // A whole number past 2^53 written as a double (`9007199254740993.0`)
+    // was rounded with no word, and below 1e21 jsonEncode cannot write it
+    // as RFC 8785 does, so it is refused here, where its offset is known.
+    if (canonicalNumber(value) == null) {
+      throw FormatException(
+        'a whole number from 2^53 to 1e21 in size',
         null,
         start,
       );

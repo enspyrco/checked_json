@@ -32,7 +32,7 @@ void main() {
         'o': inner,
         'l': [inner],
       });
-      expect(jsonEncode(outer), '{"o":{"b":true},"l":[{"b":true}]}');
+      expect(jsonEncode(outer), '{"l":[{"b":true}],"o":{"b":true}}');
     });
 
     test('returned from a toJson, as a vocabulary returns one', () {
