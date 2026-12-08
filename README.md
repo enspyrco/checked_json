@@ -201,6 +201,10 @@ Three things a refusal can still name, because the code handed them over:
   literal or a `const`; an object used as a dictionary, whose keys are the
   sender's, is read with `decodedFields`. A helper that takes a key and
   reads it warns too: hand it the value, read where the key is written.
+  The name given to `under` is held the same way: `JsonObject.parse(raw)!
+  .under('decided')` makes every refusal read from it start `decided.`, for
+  a record the code holds inside something it names that is no key on the
+  wire.
 - The keys of a map passed to `of`, `withFields` or `MutableJsonObject`,
   which are for objects our own code builds (`createdAt is not a JSON
   value`). A value from outside goes through `parse`.

@@ -2,6 +2,13 @@
 
 ## 0.6.1
 
+- `under(name)` on any `JsonValue` (a `JsonObject` stays one): the same
+  value with a name the code knows in front of its path, for a record held
+  inside something the code names that is no key on the wire. Every
+  refusal read from it starts with that name: `decided.decision.path`. The
+  name is `@mustBeConst`, as a reader's key is. `FieldPath` still has no
+  public constructor: a path still comes only from a value.
+
 - A reader's key, and `FieldPath.named`'s name, is `@mustBeConst` (from
   package:meta, now a dependency). A refusal prints that key in its path,
   so a variable holding a key the sender wrote would put the sender's text in
