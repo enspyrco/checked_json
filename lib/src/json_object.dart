@@ -639,7 +639,9 @@ String _stringKey(Object? key, List<_Step> at) => key is String
 /// build's int is that same double, so there an int is held to the same
 /// size.
 int? wholeNumber(Object? v) => switch (v) {
+      // number-test-ok: this is the reader that decides by value on both platforms.
       final int n when !_intsAreDoubles || n > -_twoTo53 && n < _twoTo53 => n,
+      // number-test-ok: a double is a whole number here only below 2^53.
       final double d
           when d == d.truncateToDouble() && d > -_twoTo53 && d < _twoTo53 =>
         d.toInt(),
