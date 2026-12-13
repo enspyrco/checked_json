@@ -87,7 +87,7 @@ an absent one, and `raw(k)` gives a field as it was decoded.
 
 A few readers take a decoder's usual next step:
 
-- `parsed(k, Id.parse, 'an id')` reads a string field through a `parse` that
+- `parsed(k, Id.parse, WantedPhrase('an id'))` reads a string field through a `parse` that
   returns null or throws for an invalid string, refusing as `wanted` what it
   refuses. Whatever it throws is dropped, since it may carry the string. A
   `parse` that returns a `Future` is an `ArgumentError`, since what it fails
@@ -122,9 +122,9 @@ String describe(JsonValue v) => switch (v) {
 
 Or read it as the kind you expect, refused otherwise: `asString()`,
 `asInteger()`, `asNumber()`, `asBoolean()`, `asObject()`, `asList()` and
-`asParsed(Id.parse, 'an id')`. A `JsonList` hands out each element as a
-`JsonValue` that knows its place (`items[2]`). It is not a Dart `List`, so an
-element can't be tested with `is String` by mistake. `jsonEncode` writes every
+`asParsed(Id.parse, WantedPhrase('an id'))`. A `JsonList` hands out each
+element as a `JsonValue` that knows its place (`items[2]`). It is not a Dart
+`List`, so an element can't be tested with `is String` by mistake. `jsonEncode` writes every
 kind as the JSON it came from, and two values are equal when their contents
 are, wherever each was read from.
 
@@ -137,7 +137,8 @@ can't disagree.
 
 ```dart
 Change decodeChange(JsonObject json) =>
-    json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+    json.strictly((r) =>
+        switch (r.parsed('case', Case.parse, WantedPhrase('a case'))) {
           Case.edited => Edited(
               text: r.string('text'),
               quote: r.decodedOrNull('quote', Quote.fromJson),
@@ -182,8 +183,12 @@ raises is built from the value it was handed, whose `path` already holds the
 way there, so it can't leave that out:
 
 ```dart
-throw JsonFieldException.at(json.path.named('author'), 'an actor id');
+throw JsonFieldException.at(json.path.named('author'), WantedPhrase('an actor id'));
 ```
+
+The phrase is a `WantedPhrase`, whose text must be a constant: a refusal
+repeats nothing the sender wrote, so `WantedPhrase(name)` with a `name` read
+from the data is an analyzer warning, as a reader's variable key is.
 
 There is no other way to make a `FieldPath`, and no code around a read adds to
 a refusal's path afterwards, so a path is never left out or written twice.
@@ -235,7 +240,8 @@ by if it doesn't parse:
 final prices = {
   for (final (:where, :key, :value)
       in table.decodedFields((v) => v.asNumber()))
-    (Model.parse(key) ?? (throw JsonFieldException.at(where, 'a model'))):
+    (Model.parse(key) ??
+        (throw JsonFieldException.at(where, WantedPhrase('a model')))):
         value,
 };
 ```

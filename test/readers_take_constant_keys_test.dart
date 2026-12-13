@@ -25,4 +25,24 @@ void main() {
     }
     expect(unmarked, isEmpty);
   }, testOn: 'vm');
+
+  // The phrase a refusal prints is a WantedPhrase, whose constructor takes
+  // only a constant; a public parameter taking a plain String would let a
+  // phrase built from the data through.
+  test('no public member takes its wanted phrase as a String', () {
+    final plain = <String>[];
+    for (final file in Directory('lib/src').listSync().whereType<File>()) {
+      String? member;
+      for (final line in file.readAsLinesSync()) {
+        final declared =
+            RegExp(r'^  \S.*?\b([\w.]+)(<[^>]*>)?\(').firstMatch(line);
+        if (declared != null) member = declared.group(1);
+        if (member == null || member.split('.').last.startsWith('_')) continue;
+        if (line.contains('String wanted')) {
+          plain.add('$member: ${line.trim()}');
+        }
+      }
+    }
+    expect(plain, isEmpty);
+  }, testOn: 'vm');
 }

@@ -213,7 +213,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// enum, and switches on it, so the compiler checks every kind is built:
   ///
   /// ```dart
-  /// json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+  /// json.strictly((r) => switch (r.parsed('case', Case.parse, WantedPhrase('a case'))) {
   ///   Case.edited => Edited(text: r.string('text')),
   ///   Case.deleted => const Deleted(),
   /// });
@@ -350,11 +350,11 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 final class JsonFieldException extends FormatException {
   /// A refusal of the field at [where], saying it should have been
   /// [wanted]. Build [where] from the value being read, so it names the
-  /// whole path: `JsonFieldException.at(json.path.named('author'), 'an
-  /// actor id')`. A typed read whose `parse` returns null is simpler as
-  /// [JsonObject.parsed], which refuses for you.
-  JsonFieldException.at(FieldPath where, String wanted)
-      : this._at(where._steps, wanted);
+  /// whole path: `JsonFieldException.at(json.path.named('author'),
+  /// WantedPhrase('an actor id'))`. A typed read whose `parse` returns null
+  /// is simpler as [JsonObject.parsed], which refuses for you.
+  JsonFieldException.at(FieldPath where, WantedPhrase wanted)
+      : this._at(where._steps, wanted.text);
 
   JsonFieldException._at(List<_Step> path, String wanted)
       : this._located(FieldPath._(List.unmodifiable(path)), wanted);
@@ -372,6 +372,18 @@ final class JsonFieldException extends FormatException {
 
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
+}
+
+/// What a refused value should have been, as a phrase: `WantedPhrase('a
+/// message id')`. A refusal repeats nothing the sender wrote, so the phrase
+/// is a constant in the code, never one built from the data:
+/// `WantedPhrase(name)` with a `name` read at run time is an analyzer
+/// warning, as a reader's variable key is.
+final class WantedPhrase {
+  const WantedPhrase(@mustBeConst this.text);
+
+  /// The phrase, which a refusal's message writes after `is not`.
+  final String text;
 }
 
 /// Where a value is, from where the read began: `quote.text`, `quotes[2]`,

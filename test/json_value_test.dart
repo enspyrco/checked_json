@@ -166,13 +166,17 @@ void main() {
 
     test('asParsed refuses null, a throw, and a value that is no string', () {
       expect(json.value('n').asNumber(), 2);
-      expect(() => json.value('s').asParsed<int>((_) => null, 'a count'),
+      expect(
+          () => json
+              .value('s')
+              .asParsed<int>((_) => null, WantedPhrase('a count')),
           refusedAt('s', '`s` is not a count'));
+      expect(() => json.value('s').asParsed(int.parse, WantedPhrase('a count')),
+          refusedAt('s'));
+      expect(() => json.value('n').asParsed(int.parse, WantedPhrase('a count')),
+          refusedAt('n'));
       expect(
-          () => json.value('s').asParsed(int.parse, 'a count'), refusedAt('s'));
-      expect(
-          () => json.value('n').asParsed(int.parse, 'a count'), refusedAt('n'));
-      expect(json.value('s').asParsed((s) => s.length, 'a word'), 1);
+          json.value('s').asParsed((s) => s.length, WantedPhrase('a word')), 1);
     });
 
     // The Future fails later with int.parse's FormatException, which holds
@@ -180,8 +184,8 @@ void main() {
     test('asParsed refuses a parse that returns a Future', () {
       const secret = 'PLANTED-sk-9f2c';
       expect(
-        () => JsonValue.decode('"$secret"')
-            .asParsed<Future<int>>((s) async => int.parse(s), 'a count'),
+        () => JsonValue.decode('"$secret"').asParsed<Future<int>>(
+            (s) async => int.parse(s), WantedPhrase('a count')),
         throwsA(isA<ArgumentError>()
             .having((e) => '$e', 'text', isNot(contains(secret)))),
       );
@@ -295,7 +299,8 @@ void main() {
           for (final (:where, :key, value: _)
               in json.object('t').decodedFields((v) => v)) {
             if (key.startsWith('b')) {
-              throw JsonFieldException.at(where, 'a name not starting b');
+              throw JsonFieldException.at(
+                  where, WantedPhrase('a name not starting b'));
             }
           }
         },

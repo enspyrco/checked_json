@@ -109,20 +109,20 @@ mixin _JsonFieldReaders on _Routed {
 
   /// The string field [k] read by [parse], such as an id type's or an enum's
   /// `parse`. A [JsonFieldException] saying it should have been [wanted]
-  /// (`a message id`) when it is absent, not a string, or one [parse]
+  /// (`WantedPhrase('a message id')`) when it is absent, not a string, or one [parse]
   /// refuses, by returning null or by throwing anything. What it throws is
   /// not passed on, as [JsonValue.asParsed] says.
   T parsed<T extends Object>(
     @mustBeConst String k,
     T? Function(String) parse,
-    String wanted,
+    WantedPhrase wanted,
   ) =>
       _field(k).asParsed(parse, wanted);
 
   T? parsedOrNull<T extends Object>(
     @mustBeConst String k,
     T? Function(String) parse,
-    String wanted,
+    WantedPhrase wanted,
   ) =>
       _lookup(k) == null ? null : _field(k).asParsed(parse, wanted);
 
@@ -174,7 +174,7 @@ mixin _JsonFieldReaders on _Routed {
   /// the fields and never by its key, so a refusal from it names
   /// `table{3}.name` and not the sender's key. Each key comes back beside
   /// what [read] made of its value, with [where] to refuse the key by when
-  /// the caller parses it: `JsonFieldException.at(where, 'a sign-in name')`.
+  /// the caller parses it: `JsonFieldException.at(where, WantedPhrase('a sign-in name'))`.
   /// Two keys that parse to the same thing are the caller's to refuse, by
   /// their two positions.
   ///

@@ -45,6 +45,17 @@ no second writer to forget. It also carries the changes once planned as
   key as `a field named in text with no lone surrogate or noncharacter`.
   Otherwise strings needed no change: `jsonEncode` already escapes as
   RFC 8785 does.
+- **The phrase saying what a value should have been is a `WantedPhrase`**,
+  in `parsed`, `parsedOrNull`, `asParsed` and `JsonFieldException.at`:
+  `json.parsed('case', Case.parse, WantedPhrase('a case'))`. Its
+  constructor's text is `@mustBeConst`, so a phrase built from the data
+  (`WantedPhrase(name)`, `WantedPhrase('a $kind')`, or the constructor torn
+  off) is an analyzer warning, as a reader's variable key is. A refusal
+  repeats nothing the sender wrote, and until now its phrase was the one
+  part a plain `String` let through. Wrap each phrase: a `String` passed
+  there no longer compiles. A phrase used in several places can be a named
+  constant, `static const wanted = WantedPhrase('a case')`.
+  `JsonFieldException.wanted` is still the `String`.
 
 ### Carried from 0.6.1: `under(name)`, and a reader's key must be a constant
 
@@ -60,7 +71,8 @@ no second writer to forget. It also carries the changes once planned as
   so a variable holding a key the sender wrote would put the sender's text in
   the refusal. The analyzer now warns where the key is not a constant:
   `non_const_argument_for_const_parameter`. `has` and `raw`, which refuse
-  nothing, are unchanged, as are the `wanted` phrases.
+  nothing, are unchanged. The `wanted` phrases are constants too, through
+  `WantedPhrase`, above.
 - **This can turn a dependent's `dart analyze` red** without a change on its
   side, since `dart analyze` fails on a warning. Two kinds of code warn:
   - A dictionary read by the sender's keys, `for (final k in o.keys) o.string(k)`.
