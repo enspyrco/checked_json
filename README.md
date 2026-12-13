@@ -284,8 +284,10 @@ you're meant to catch, not a programming bug. Code that already catches
   RFC 8785 writes them. A whole number from 2^53 to 1e21 has no one form
   and is refused: `decode` by its offset, `of` and `parse` by its path. So
   `sha256(utf8.encode(jsonEncode(obj)))` is a hash of the canonical form,
-  with no second writer to forget. Lone surrogates and noncharacters are
-  not refused yet.
+  with no second writer to forget. A string, key or value, holding a lone
+  surrogate or a noncharacter is refused, as I-JSON (RFC 7493) requires:
+  `utf8.encode` turns a lone surrogate into U+FFFD, so two different
+  strings would hash the same.
 - **Two objects are equal when their fields are.** Fields compare in any
   order, all the way down, with `1` equal to `1.0` as in Dart. A
   `JsonObject` never equals a plain map with the same fields. A

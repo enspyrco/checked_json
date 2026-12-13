@@ -4,6 +4,7 @@ import 'package:meta/meta.dart' show mustBeConst;
 
 import 'canonical_number.dart';
 import 'decode_json.dart';
+import 'interchange_text.dart';
 
 part 'json_field_readers.dart';
 part 'json_value.dart';
@@ -306,7 +307,8 @@ final class MutableJsonObject extends MapBase<String, Object?> {
   /// Sets [key] to a copy of [value], refused unless it is a JSON value.
   @override
   void operator []=(String key, Object? value) =>
-      _fields[key] = _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
+      _fields[_interchangeName(key, [_Named(key)])] =
+          _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
 
   @override
   Object? remove(Object? key) => _fields.remove(key);
@@ -534,16 +536,30 @@ enum _FieldsNamedBy {
       };
 }
 
-/// [fields] copied for a [JsonObject]: each value as [_frozen] makes it,
-/// one level inside the object being made.
+/// [fields], the object at [at] with [above] objects and lists around its
+/// fields, copied for a [JsonObject]: each key refused unless it is a string
+/// of [isInterchangeText], and each value as [_frozen] makes it.
 Map<String, Object?> _frozenFields(
-  Map<String, Object?> fields,
-  _FieldsNamedBy by,
-) =>
-    Map.unmodifiable({
-      for (final (i, MapEntry(:key, :value)) in fields.entries.indexed)
-        key: _frozen(value, [by.step(key, i)], 1, by),
-    });
+  Map<Object?, Object?> fields,
+  _FieldsNamedBy by, {
+  List<_Step> at = const [],
+  int above = 1,
+}) {
+  final copy = <String, Object?>{};
+  for (final (i, MapEntry(:key, :value)) in fields.entries.indexed) {
+    final name = _stringKey(key, at);
+    final field = [...at, by.step(name, i)];
+    copy[_interchangeName(name, field)] = _frozen(value, field, above, by);
+  }
+  return Map.unmodifiable(copy);
+}
+
+/// [name], the key of the field at [field], refused unless it is
+/// [isInterchangeText].
+String _interchangeName(String name, List<_Step> field) =>
+    isInterchangeText(name)
+        ? name
+        : throw JsonFieldException._at(field, interchangeNameWanted);
 
 /// [value], found at [at] with [above] objects and lists around it, copied
 /// all the way down: each map into a [JsonObject] and each list into one
@@ -555,7 +571,9 @@ Object? _frozen(
   _FieldsNamedBy by,
 ) =>
     switch (value) {
-      null || bool() || String() => value,
+      null || bool() => value,
+      final String s when isInterchangeText(s) => s,
+      String() => throw JsonFieldException._at(at, interchangeTextWanted),
       final num n when n.isFinite => canonicalNumber(n) ??
           (throw JsonFieldException._at(at, canonicalNumberWanted)),
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
@@ -568,11 +586,8 @@ Object? _frozen(
       Map<Object?, Object?>() ||
       List<Object?>() when above >= jsonObjectNestingLimit =>
         throw _tooDeep(at),
-      final Map<Object?, Object?> m => JsonObject._frozen(Map.unmodifiable({
-          for (final (i, MapEntry(:key, :value)) in m.entries.indexed)
-            _stringKey(key, at): _frozen(
-                value, [...at, by.step(_stringKey(key, at), i)], above + 1, by),
-        })),
+      final Map<Object?, Object?> m =>
+        JsonObject._frozen(_frozenFields(m, by, at: at, above: above + 1)),
       final List<Object?> l => List<Object?>.unmodifiable([
           for (final (i, x) in l.indexed)
             _frozen(x, [...at, _Element(i)], above + 1, by),

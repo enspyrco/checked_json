@@ -32,9 +32,19 @@ no second writer to forget. It also carries the changes once planned as
   accepted until now and is refused: send it as a string. Fractions, and
   whole numbers from 1e21 (`1e+21`, `1e+300`), are kept as they were;
   `jsonEncode` already writes them as RFC 8785 does.
-- Strings needed no change: `jsonEncode` already escapes as RFC 8785 does.
-  Lone surrogates and noncharacters, which RFC 8785's I-JSON input rule
-  likely forbids, are not refused yet.
+- **A string, key or value, holding a lone surrogate or a noncharacter is
+  refused**, by every door, as I-JSON (RFC 7493 section 2.1) requires and
+  RFC 8785 builds on. A lone surrogate is half of a UTF-16 pair with no
+  other half (`"\uDEAD"`), which `utf8.encode` turns into U+FFFD, so it
+  and `"\uFFFD"` would hash the same. A noncharacter is one of U+FDD0 to
+  U+FDEF, or the last two code points of any plane (U+FFFE, U+FFFF, up to
+  U+10FFFF). `decode`, and `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers`
+  for JSON of any kind, refuse with a `FormatException` at the string's
+  opening quote, escaped or written plainly; `of`, `parse`, `withFields` and
+  `MutableJsonObject` with a `JsonFieldException` at the field's path, a
+  key as `a field named in text with no lone surrogate or noncharacter`.
+  Otherwise strings needed no change: `jsonEncode` already escapes as
+  RFC 8785 does.
 
 ### Carried from 0.6.1: `under(name)`, and a reader's key must be a constant
 
