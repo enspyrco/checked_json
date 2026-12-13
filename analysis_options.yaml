@@ -30,7 +30,7 @@ linter:
 # `dart analyze --fatal-infos`.
 plugins:
   is_lint_rules:
-    version: ^0.1.7
+    version: ^0.1.9
     diagnostics:
       no_dynamic: true
       no_cast_from_untyped: true

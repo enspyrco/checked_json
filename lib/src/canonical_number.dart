@@ -14,10 +14,14 @@ library;
 /// whole number there is pinned down by a double, and an int there is one a
 /// web build, where an int is a double, cannot hold either.
 num? canonicalNumber(num n) {
+  // Only a double holds a fraction. A web build's whole number is a double,
+  // passes the test and fails the comparison, as the VM's int would.
+  // number-test-ok: decides by value too; same answer on both platforms.
   if (n is double && n != n.truncateToDouble()) return n;
-  // Compared, not measured with abs, which overflows on the VM's smallest
-  // int.
-  if (n > -twoTo53 && n < twoTo53) return n is double ? n.toInt() : n;
+  // Whole here, so under 2^53 toInt is exact for a double and the same value
+  // for an int. Compared, not measured with abs, which overflows on the VM's
+  // smallest int.
+  if (n > -twoTo53 && n < twoTo53) return n.toInt();
   if (n > -exponentFrom && n < exponentFrom) return null;
   return n;
 }
