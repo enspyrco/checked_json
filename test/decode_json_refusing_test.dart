@@ -98,11 +98,32 @@ void main() {
     });
   });
 
+  // A double there stands for its neighbours too (9007199254740993.0 reads
+  // as 2^53), and RFC 8785 writes it with no `.0`, so it has no one form.
+  group('a whole number from 2^53 to 1e21 is refused, by its offset', () {
+    for (final (text, offset) in [
+      ('[9007199254740993.0]', 1),
+      ('[1, 9007199254740993e0]', 4),
+      ('[9007199254740992.0]', 1),
+      ('[-1e20]', 1),
+      ('{"a": 1e16}', 6),
+    ]) {
+      test(text, () {
+        expect(
+          () => decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text),
+          throwsA(isA<FormatException>()
+              .having((e) => e.message, 'message',
+                  'a whole number from 2^53 to 1e21 in size')
+              .having((e) => e.offset, 'offset', offset)),
+        );
+      });
+    }
+  });
+
   group('numbers that decode the same everywhere pass', () {
     for (final (name, text) in [
       ('2^53 - 1', '[9007199254740991, -9007199254740991]'),
-      ('a big number with a fraction', '[9007199254740993.0]'),
-      ('a big number with an exponent', '[1e300, 9007199254740993e0]'),
+      ('a number from 1e21 with an exponent', '[1e300, 1e21]'),
       ('a long fraction', '[0.12345678901234567890123]'),
       (
         'a long exponent',

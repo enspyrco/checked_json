@@ -2,7 +2,9 @@ import 'dart:collection';
 
 import 'package:meta/meta.dart' show mustBeConst;
 
+import 'canonical_number.dart';
 import 'decode_json.dart';
+import 'interchange_text.dart';
 
 part 'json_field_readers.dart';
 part 'json_value.dart';
@@ -46,9 +48,10 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
     implements JsonValue {
   const JsonObject._(this._fields, this._depth, [this._route = const []]);
 
-  /// [fields], already frozen, as a [JsonObject] whose depth is measured.
+  /// [fields], already frozen, as a [JsonObject] whose depth is measured,
+  /// held with its keys in RFC 8785's order.
   JsonObject._frozen(Map<String, Object?> fields)
-      : this._(fields, 1 + _deepestValue(fields.values));
+      : this._(_sortedByKey(fields), 1 + _deepestValue(fields.values));
 
   final Map<String, Object?> _fields;
 
@@ -89,8 +92,13 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// Anything else (a `DateTime`, `NaN`) is a [JsonFieldException] whose
   /// [JsonFieldException.path] is where it is (`a.b[2]`), raised here
   /// rather than by a later `jsonEncode`. A key that is not a string is
-  /// never turned into one, since `1` and `'1'` would then collide. Field
-  /// and list order are kept.
+  /// never turned into one, since `1` and `'1'` would then collide.
+  ///
+  /// Each object is held in RFC 8785's form, so `jsonEncode` writes the
+  /// canonical bytes: keys sorted by UTF-16 code unit, whatever order they
+  /// were given in, and a whole double under 2^53 as the int it equals
+  /// (`1.0` is `1`). A whole number from 2^53 to 1e21 has no such form and
+  /// is refused. List order is kept.
   ///
   /// A [JsonObject] inside is kept as it is, since it cannot change.
   ///
@@ -205,7 +213,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// enum, and switches on it, so the compiler checks every kind is built:
   ///
   /// ```dart
-  /// json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+  /// json.strictly((r) => switch (r.parsed('case', Case.parse, WantedPhrase('a case'))) {
   ///   Case.edited => Edited(text: r.string('text')),
   ///   Case.deleted => const Deleted(),
   /// });
@@ -242,9 +250,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   @override
   Iterable<MapEntry<String, Object?>> _allFields() => _fields.entries;
 
-  /// This object with [more] laid over it: a new field is added after the
-  /// existing ones, and one already present takes the new value in place.
-  /// [more] is copied as [JsonObject.of] copies a map.
+  /// This object with [more] laid over it: a new field is added, and one
+  /// already present takes the new value. [more] is copied as
+  /// [JsonObject.of] copies a map, and the keys are held sorted as there.
   ///
   /// The result is an object built by code, not reached by a read, so it
   /// starts a new read: a refusal from its readers names its fields from
@@ -299,7 +307,8 @@ final class MutableJsonObject extends MapBase<String, Object?> {
   /// Sets [key] to a copy of [value], refused unless it is a JSON value.
   @override
   void operator []=(String key, Object? value) =>
-      _fields[key] = _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
+      _fields[_interchangeName(key, [_Named(key)])] =
+          _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
 
   @override
   Object? remove(Object? key) => _fields.remove(key);
@@ -341,11 +350,11 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 final class JsonFieldException extends FormatException {
   /// A refusal of the field at [where], saying it should have been
   /// [wanted]. Build [where] from the value being read, so it names the
-  /// whole path: `JsonFieldException.at(json.path.named('author'), 'an
-  /// actor id')`. A typed read whose `parse` returns null is simpler as
-  /// [JsonObject.parsed], which refuses for you.
-  JsonFieldException.at(FieldPath where, String wanted)
-      : this._at(where._steps, wanted);
+  /// whole path: `JsonFieldException.at(json.path.named('author'),
+  /// WantedPhrase('an actor id'))`. A typed read whose `parse` returns null
+  /// is simpler as [JsonObject.parsed], which refuses for you.
+  JsonFieldException.at(FieldPath where, WantedPhrase wanted)
+      : this._at(where._steps, wanted.text);
 
   JsonFieldException._at(List<_Step> path, String wanted)
       : this._located(FieldPath._(List.unmodifiable(path)), wanted);
@@ -363,6 +372,18 @@ final class JsonFieldException extends FormatException {
 
   /// What the field should have been, as a phrase: `a string`, `a list`.
   final String wanted;
+}
+
+/// What a refused value should have been, as a phrase: `WantedPhrase('a
+/// message id')`. A refusal repeats nothing the sender wrote, so the phrase
+/// is a constant in the code, never one built from the data:
+/// `WantedPhrase(name)` with a `name` read at run time is an analyzer
+/// warning, as a reader's variable key is.
+final class WantedPhrase {
+  const WantedPhrase(@mustBeConst this.text);
+
+  /// The phrase, which a refusal's message writes after `is not`.
+  final String text;
 }
 
 /// Where a value is, from where the read began: `quote.text`, `quotes[2]`,
@@ -388,7 +409,8 @@ final class FieldPath {
   FieldPath element(int index) => FieldPath._([..._steps, _Element(index)]);
 
   /// The field at [index] among the fields of this object, for one whose
-  /// keys are data, counted in the order they were decoded.
+  /// keys are data, counted in the order the object holds them: by key, as
+  /// RFC 8785 sorts.
   FieldPath position(int index) => FieldPath._([..._steps, _Positioned(index)]);
 
   /// Whether this is where the read began.
@@ -526,16 +548,30 @@ enum _FieldsNamedBy {
       };
 }
 
-/// [fields] copied for a [JsonObject]: each value as [_frozen] makes it,
-/// one level inside the object being made.
+/// [fields], the object at [at] with [above] objects and lists around its
+/// fields, copied for a [JsonObject]: each key refused unless it is a string
+/// of [isInterchangeText], and each value as [_frozen] makes it.
 Map<String, Object?> _frozenFields(
-  Map<String, Object?> fields,
-  _FieldsNamedBy by,
-) =>
-    Map.unmodifiable({
-      for (final (i, MapEntry(:key, :value)) in fields.entries.indexed)
-        key: _frozen(value, [by.step(key, i)], 1, by),
-    });
+  Map<Object?, Object?> fields,
+  _FieldsNamedBy by, {
+  List<_Step> at = const [],
+  int above = 1,
+}) {
+  final copy = <String, Object?>{};
+  for (final (i, MapEntry(:key, :value)) in fields.entries.indexed) {
+    final name = _stringKey(key, at);
+    final field = [...at, by.step(name, i)];
+    copy[_interchangeName(name, field)] = _frozen(value, field, above, by);
+  }
+  return Map.unmodifiable(copy);
+}
+
+/// [name], the key of the field at [field], refused unless it is
+/// [isInterchangeText].
+String _interchangeName(String name, List<_Step> field) =>
+    isInterchangeText(name)
+        ? name
+        : throw JsonFieldException._at(field, interchangeNameWanted);
 
 /// [value], found at [at] with [above] objects and lists around it, copied
 /// all the way down: each map into a [JsonObject] and each list into one
@@ -547,8 +583,11 @@ Object? _frozen(
   _FieldsNamedBy by,
 ) =>
     switch (value) {
-      null || bool() || String() => value,
-      final num n when n.isFinite => n,
+      null || bool() => value,
+      final String s when isInterchangeText(s) => s,
+      String() => throw JsonFieldException._at(at, interchangeTextWanted),
+      final num n when n.isFinite => canonicalNumber(n) ??
+          (throw JsonFieldException._at(at, canonicalNumberWanted)),
       final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
         throw _tooDeep(at),
       final JsonObject o => o._unrouted,
@@ -559,11 +598,8 @@ Object? _frozen(
       Map<Object?, Object?>() ||
       List<Object?>() when above >= jsonObjectNestingLimit =>
         throw _tooDeep(at),
-      final Map<Object?, Object?> m => JsonObject._frozen(Map.unmodifiable({
-          for (final (i, MapEntry(:key, :value)) in m.entries.indexed)
-            _stringKey(key, at): _frozen(
-                value, [...at, by.step(_stringKey(key, at), i)], above + 1, by),
-        })),
+      final Map<Object?, Object?> m =>
+        JsonObject._frozen(_frozenFields(m, by, at: at, above: above + 1)),
       final List<Object?> l => List<Object?>.unmodifiable([
           for (final (i, x) in l.indexed)
             _frozen(x, [...at, _Element(i)], above + 1, by),
@@ -575,11 +611,12 @@ JsonFieldException _tooDeep(List<_Step> at) => JsonFieldException._at(
     at, 'within $jsonObjectNestingLimit levels of objects and lists');
 
 /// [m], fresh from [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] and
-/// seen by no one else, as a [JsonObject] without copying it: each object
-/// inside is wrapped in place, and each list is wrapped in a view that
-/// refuses changes. That decoder has already refused anything nested past
+/// seen by no one else, as a [JsonObject]: each object inside is wrapped in
+/// place, and each list is wrapped in a view that refuses changes. That
+/// decoder has already refused anything nested past
 /// [jsonObjectNestingLimit], so this recursion is bounded, and any number
-/// too large for a double, so every number here is finite.
+/// too large for a double or one [canonicalNumber] has no form for, so
+/// every number here is finite and has one.
 JsonObject _wrapDecodedObject(Map<String, Object?> m) {
   m.updateAll((_, v) => _wrapDecoded(v));
   return JsonObject._frozen(m);
@@ -594,9 +631,26 @@ Object? _wrapDecoded(Object? v) {
         l[i] = _wrapDecoded(l[i]);
       }
       return UnmodifiableListView(l);
+    // A whole double the decoder read (`2.0`) is kept as the int it equals.
+    case final num n:
+      return canonicalNumber(n);
     default:
       return v;
   }
+}
+
+/// [fields] with their keys in the order RFC 8785 writes them: by UTF-16
+/// code unit, as [String.compareTo] compares. Already in order, it is
+/// [fields] itself.
+Map<String, Object?> _sortedByKey(Map<String, Object?> fields) {
+  final keys = fields.keys.toList();
+  for (var i = 1; i < keys.length; i++) {
+    if (keys[i - 1].compareTo(keys[i]) > 0) {
+      keys.sort();
+      return Map.unmodifiable({for (final k in keys) k: fields[k]});
+    }
+  }
+  return fields;
 }
 
 /// Whether [a] and [b] are the same JSON value: objects by their fields in
@@ -640,18 +694,13 @@ String _stringKey(Object? key, List<_Step> at) => key is String
 /// size.
 int? wholeNumber(Object? v) => switch (v) {
       // number-test-ok: this is the reader that decides by value on both platforms.
-      final int n when !_intsAreDoubles || n > -_twoTo53 && n < _twoTo53 => n,
+      final int n when !_intsAreDoubles || n > -twoTo53 && n < twoTo53 => n,
       // number-test-ok: a double is a whole number here only below 2^53.
       final double d
-          when d == d.truncateToDouble() && d > -_twoTo53 && d < _twoTo53 =>
+          when d == d.truncateToDouble() && d > -twoTo53 && d < twoTo53 =>
         d.toInt(),
       _ => null,
     };
-
-/// 2^53, the first size at which a double no longer pins down one whole
-/// number. JavaScript's `Number.MAX_SAFE_INTEGER` is one less, for the same
-/// reason.
-const _twoTo53 = 9007199254740992.0;
 
 /// Whether an int is a double, as on a web build, where `0` and `0.0` are
 /// one value.

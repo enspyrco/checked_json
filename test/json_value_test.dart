@@ -102,39 +102,55 @@ void main() {
 
     // A web build reads every whole number as an int, so these reach the int
     // case there and the double case on the VM; both must refuse them.
-    test('asInteger reads up to 2^53 - 1 and refuses a whole number past it',
-        () {
+    test('asInteger reads up to 2^53 - 1', () {
       expect(
           JsonValue.decode('9007199254740991.0').asInteger(), 9007199254740991);
       expect(JsonValue.decode('-9007199254740991e0').asInteger(),
           -9007199254740991);
+    });
+
+    // A whole number from 2^53 to 1e21 has no one form: a double there
+    // stands for its neighbours too, and RFC 8785 writes no `.0`.
+    test('decode refuses a whole number from 2^53 to 1e21, by its offset', () {
       for (final text in [
         '9007199254740993e0',
         '9007199254740992.0',
         '-9007199254740992.0',
         '1e20',
       ]) {
-        expect(() => JsonValue.decode(text).asInteger(),
-            throwsA(isA<JsonFieldException>()),
+        expect(
+            () => JsonValue.decode(text),
+            throwsA(isA<FormatException>()
+                .having((e) => e.offset, 'offset', 0)
+                .having((e) => e.message, 'message',
+                    'a whole number from 2^53 to 1e21 in size')),
             reason: text);
-        expect(() => JsonObject.decode('{"n": $text}').integer('n'),
-            throwsA(isA<JsonFieldException>()),
+        expect(() => JsonObject.decode('{"n": $text}'),
+            throwsA(isA<FormatException>()),
             reason: text);
       }
     });
 
     // 2^60, an int our own code built. On the VM it is exact; on the web it
-    // is a double that also stands for its neighbours.
+    // is a double that also stands for its neighbours. Either way it has no
+    // RFC 8785 form, so it is not a JSON value here.
     const twoTo60 = 1152921504606846976;
 
-    test('asInteger reads an int past 2^53 built in code, on the VM', () {
-      expect(JsonValue.parse(twoTo60).asInteger(), twoTo60);
+    test('parse refuses an int from 2^53 built in code, on VM and web alike',
+        () {
+      expect(
+          () => JsonValue.parse(twoTo60), throwsA(isA<JsonFieldException>()));
+      expect(
+          () => JsonObject.of({'n': -twoTo60}),
+          refusedAt('n',
+              '`n` is not a fraction, or a whole number under 2^53 or from 1e21 in size'));
+    });
+
+    test('wholeNumber still reads an int past 2^53 on the VM', () {
       expect(wholeNumber(-twoTo60), -twoTo60);
     }, testOn: 'vm');
 
-    test('asInteger refuses an int past 2^53 built in code, on the web', () {
-      expect(() => JsonValue.parse(twoTo60).asInteger(),
-          throwsA(isA<JsonFieldException>()));
+    test('wholeNumber refuses an int past 2^53 on the web', () {
       expect(wholeNumber(-twoTo60), isNull);
     }, testOn: 'browser');
 
@@ -150,13 +166,17 @@ void main() {
 
     test('asParsed refuses null, a throw, and a value that is no string', () {
       expect(json.value('n').asNumber(), 2);
-      expect(() => json.value('s').asParsed<int>((_) => null, 'a count'),
+      expect(
+          () => json
+              .value('s')
+              .asParsed<int>((_) => null, WantedPhrase('a count')),
           refusedAt('s', '`s` is not a count'));
+      expect(() => json.value('s').asParsed(int.parse, WantedPhrase('a count')),
+          refusedAt('s'));
+      expect(() => json.value('n').asParsed(int.parse, WantedPhrase('a count')),
+          refusedAt('n'));
       expect(
-          () => json.value('s').asParsed(int.parse, 'a count'), refusedAt('s'));
-      expect(
-          () => json.value('n').asParsed(int.parse, 'a count'), refusedAt('n'));
-      expect(json.value('s').asParsed((s) => s.length, 'a word'), 1);
+          json.value('s').asParsed((s) => s.length, WantedPhrase('a word')), 1);
     });
 
     // The Future fails later with int.parse's FormatException, which holds
@@ -164,8 +184,8 @@ void main() {
     test('asParsed refuses a parse that returns a Future', () {
       const secret = 'PLANTED-sk-9f2c';
       expect(
-        () => JsonValue.decode('"$secret"')
-            .asParsed<Future<int>>((s) async => int.parse(s), 'a count'),
+        () => JsonValue.decode('"$secret"').asParsed<Future<int>>(
+            (s) async => int.parse(s), WantedPhrase('a count')),
         throwsA(isA<ArgumentError>()
             .having((e) => '$e', 'text', isNot(contains(secret)))),
       );
@@ -279,7 +299,8 @@ void main() {
           for (final (:where, :key, value: _)
               in json.object('t').decodedFields((v) => v)) {
             if (key.startsWith('b')) {
-              throw JsonFieldException.at(where, 'a name not starting b');
+              throw JsonFieldException.at(
+                  where, WantedPhrase('a name not starting b'));
             }
           }
         },

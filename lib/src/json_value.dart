@@ -87,7 +87,7 @@ sealed class JsonValue {
   /// began. A [parse] that returns a `Future` is an [ArgumentError] whatever
   /// the string, since what that Future fails with would arrive after this
   /// returns; the Future's own failure is dropped.
-  T asParsed<T extends Object>(T? Function(String) parse, String wanted);
+  T asParsed<T extends Object>(T? Function(String) parse, WantedPhrase wanted);
 }
 
 /// A value that knows how a read reached it.
@@ -140,7 +140,7 @@ mixin _ValueReaders on _Routed {
         _ => throw _notA('a list'),
       };
 
-  T asParsed<T extends Object>(T? Function(String) parse, String wanted) {
+  T asParsed<T extends Object>(T? Function(String) parse, WantedPhrase wanted) {
     final T? value;
     try {
       value = switch (_held) {
@@ -149,7 +149,7 @@ mixin _ValueReaders on _Routed {
       };
     } on Object {
       // Anything thrown may hold the string or a trace written from it.
-      throw _notA(wanted);
+      throw _notA(wanted.text);
     }
     // What a Future fails with would arrive after this returns, past the
     // catch, so it is dropped and the parse is refused as the caller's
@@ -159,7 +159,7 @@ mixin _ValueReaders on _Routed {
       throw ArgumentError.value(
           'a parse that returns a Future', 'parse', 'must return its value');
     }
-    return value ?? (throw _notA(wanted));
+    return value ?? (throw _notA(wanted.text));
   }
 }
 

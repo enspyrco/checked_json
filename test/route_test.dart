@@ -60,7 +60,7 @@ void main() {
           refusedAt(() => json.object('meta').decoded(
               'inner',
               (o) => throw JsonFieldException.at(
-                  o.path.named('why'), 'a reason'))),
+                  o.path.named('why'), WantedPhrase('a reason')))),
           'meta.inner.why');
     });
   });

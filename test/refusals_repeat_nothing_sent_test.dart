@@ -69,30 +69,31 @@ final refusals = <String, void Function()>{
   'strings': () => JsonObject.decode('{"a": [1, "$secret"]}').strings('a'),
   'objects': () => JsonObject.decode('{"a": ["$secret"]}').objects('a'),
   'parsed': () => JsonObject.decode('{"a": "$secret"}')
-      .parsed<String>('a', (s) => null, 'an id'),
+      .parsed<String>('a', (s) => null, WantedPhrase('an id')),
   'parsed, a parse that throws with the text as source': () =>
-      JsonObject.decode('{"a": "$secret"}').parsed('a', int.parse, 'a count'),
-  'parsed, a parse that throws with the text in its message': () =>
       JsonObject.decode('{"a": "$secret"}')
-          .parsed<int>('a', (s) => throw FormatException('bad $s'), 'a count'),
+          .parsed('a', int.parse, WantedPhrase('a count')),
+  'parsed, a parse that throws with the text in its message': () =>
+      JsonObject.decode('{"a": "$secret"}').parsed<int>(
+          'a', (s) => throw FormatException('bad $s'), WantedPhrase('a count')),
   // A parse can carry the text in an Error as easily as in an Exception.
   'parsed, a parse that throws an ArgumentError holding the text': () =>
-      JsonObject.decode('{"a": "$secret"}')
-          .parsed<int>('a', (s) => throw ArgumentError.value(s), 'a count'),
+      JsonObject.decode('{"a": "$secret"}').parsed<int>(
+          'a', (s) => throw ArgumentError.value(s), WantedPhrase('a count')),
   'parsed, a parse that throws a StateError holding the text': () =>
-      JsonObject.decode('{"a": "$secret"}')
-          .parsed<int>('a', (s) => throw StateError(s), 'a count'),
+      JsonObject.decode('{"a": "$secret"}').parsed<int>(
+          'a', (s) => throw StateError(s), WantedPhrase('a count')),
   // Code outside our own lints can throw any object.
   'parsed, a parse that throws a string': () =>
       JsonObject.decode('{"a": "$secret"}')
           // ignore: only_throw_errors
-          .parsed<int>('a', (s) => throw s, 'a count'),
+          .parsed<int>('a', (s) => throw s, WantedPhrase('a count')),
   'parsed, a parse that throws with a stack trace it wrote': () =>
       JsonObject.decode('{"a": "$secret"}').parsed<int>(
           'a',
           (s) => Error.throwWithStackTrace(
               StateError('bad'), StackTrace.fromString(s)),
-          'a count'),
+          WantedPhrase('a count')),
   'oneOf': () => JsonObject.decode('{"a": "$secret"}')
       .oneOf<String>('a', const ['x', 'y'], (s) => s),
   'decoded': () => JsonObject.decode('{"a": {"b": "$secret"}}')
@@ -107,7 +108,9 @@ final refusals = <String, void Function()>{
         in JsonObject.decode('{"t": {"$secret": 1}}')
             .object('t')
             .decodedFields((v) => v.asInteger())) {
-      if (key.isNotEmpty) throw JsonFieldException.at(where, 'a sign-in');
+      if (key.isNotEmpty) {
+        throw JsonFieldException.at(where, WantedPhrase('a sign-in'));
+      }
     }
   },
   'decodedFields inside strictly': () =>
@@ -132,7 +135,8 @@ final refusals = <String, void Function()>{
   'asObject': () => JsonValue.decode('["$secret"]').asObject(),
   'asList': () => JsonValue.decode('{"$secret": "$secret"}').asList(),
   'asParsed, a parse that throws with the text as source': () =>
-      JsonValue.decode('"$secret"').asParsed(int.parse, 'a count'),
+      JsonValue.decode('"$secret"')
+          .asParsed(int.parse, WantedPhrase('a count')),
   'a list element read by position': () =>
       JsonValue.decode('[1, "$secret"]').asList().last.asInteger(),
 };

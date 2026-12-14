@@ -27,8 +27,8 @@ final class Quote {
       json.strictly((r) => Quote(r.string('text')));
 }
 
-Change decodeChange(JsonObject json) =>
-    json.strictly((r) => switch (r.parsed('case', Case.parse, 'a case')) {
+Change decodeChange(JsonObject json) => json.strictly(
+    (r) => switch (r.parsed('case', Case.parse, WantedPhrase('a case'))) {
           Case.edited =>
             Edited(r.string('text'), r.decodedOrNull('quote', Quote.fromJson)),
           Case.deleted => Deleted(),
@@ -156,9 +156,12 @@ void main() {
     });
 
     test('parsed reads a string through parse', () {
-      expect(json.parsed('case', Case.parse, 'a case'), Case.edited);
-      expect(() => json.parsed('n', Case.parse, 'a case'), refusing('n'));
-      expect(json.parsedOrNull('absent', Case.parse, 'a case'), isNull);
+      expect(
+          json.parsed('case', Case.parse, WantedPhrase('a case')), Case.edited);
+      expect(() => json.parsed('n', Case.parse, WantedPhrase('a case')),
+          refusing('n'));
+      expect(json.parsedOrNull('absent', Case.parse, WantedPhrase('a case')),
+          isNull);
     });
 
     test('oneOf names every value it could have been', () {

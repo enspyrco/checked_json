@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'canonical_number.dart';
+import 'interchange_text.dart';
+
 /// The most objects and lists one inside another, counting the outermost:
 /// `{"a": [{}]}` is 3 deep. [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers]
 /// and every way into a `JsonObject` refuse anything deeper with a
@@ -25,6 +28,9 @@ const jsonObjectNestingLimit = 512;
 /// - A number written as a fraction whose nearest double is whole
 ///   (`2.0000000000000001`, `1e-400`), which an integer read would take as
 ///   that whole number. Text written whole (`2.0`, `1.5e1`) is read.
+/// - A string, key or value, holding a lone surrogate (`"\uDEAD"`, half of
+///   a UTF-16 pair with no other half) or a noncharacter (`"\uFFFF"`),
+///   which I-JSON (RFC 7493) forbids, escaped or not.
 /// - Objects and lists nested more than [jsonObjectNestingLimit] deep, which
 ///   would end the program with a `StackOverflowError` in the first thing
 ///   that walks them. Every way into a `JsonObject` refuses the same.
@@ -120,8 +126,9 @@ void _refuseDeepNesting(String text) {
   }
 }
 
-/// Throws a [FormatException] at the first key an object of [text] names a
-/// second time, the first integer past 2^53 - 1 in size that is not the
+/// Throws a [FormatException] at the first string of [text] that is not
+/// [isInterchangeText], the first key an object of [text] names a second
+/// time, the first integer past 2^53 - 1 in size that is not the
 /// value of a field named in [asStrings], or the first number [_number]
 /// refuses for its double. [text] is JSON that `jsonDecode`
 /// has already accepted, so this walks its structure without checking its
@@ -163,6 +170,13 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         i++;
       case _quote:
         final (:key, :end) = _string(text, i);
+        if (!isInterchangeText(key)) {
+          throw FormatException(
+            'a string with a lone surrogate or a noncharacter',
+            null,
+            i,
+          );
+        }
         if (expectingKey) {
           if (!open.last!.add(key)) {
             throw FormatException('a key named twice in one object', null, i);
@@ -232,6 +246,16 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         !_writtenWhole(text.substring(digitsStart, i))) {
       throw FormatException(
         'a fraction that a double reads as a whole number',
+        null,
+        start,
+      );
+    }
+    // A whole number past 2^53 written as a double (`9007199254740993.0`)
+    // was rounded with no word, and below 1e21 jsonEncode cannot write it
+    // as RFC 8785 does, so it is refused here, where its offset is known.
+    if (canonicalNumber(value) == null) {
+      throw FormatException(
+        'a whole number from 2^53 to 1e21 in size',
         null,
         start,
       );

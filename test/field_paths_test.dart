@@ -53,12 +53,14 @@ void main() {
       () => JsonObject.decode('{"q": {}}').decoded(
           'q',
           (o) => throw JsonFieldException.at(
-              o.path.named('inputs').position(3), 'a string')),
+              o.path.named('inputs').position(3), WantedPhrase('a string'))),
       at('q.inputs{3}'),
     );
     expect(
       () => JsonObject.decode('{"qs": [{}]}').decodedList(
-          'qs', (o) => throw JsonFieldException.at(o.path, 'a verdict')),
+          'qs',
+          (o) =>
+              throw JsonFieldException.at(o.path, WantedPhrase('a verdict'))),
       at('qs[0]'),
     );
   });
@@ -146,7 +148,6 @@ void main() {
       ('0.1000000000000000055511151231257827', 0.1),
       ('3.14159265358979323846', 3.141592653589793),
       ('1.1000000000000001', 1.1),
-      ('9007199254740993e0', 9007199254740992.0),
       ('1e-300', 1e-300),
       ('5e-324', 5e-324),
     ]) {
