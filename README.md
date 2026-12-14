@@ -87,9 +87,9 @@ an absent one, and `raw(k)` gives a field as it was decoded.
 
 A few readers take a decoder's usual next step:
 
-- `parsed(k, Id.parse, WantedPhrase('an id'))` reads a string field through a `parse` that
-  returns null or throws for an invalid string, refusing as `wanted` what it
-  refuses. Whatever it throws is dropped, since it may carry the string. A
+- `parsed(k, Id.parse, WantedPhrase('an id'))` reads a string field through
+  a `parse` that returns null or throws for an invalid string, refusing as
+  `wanted` what it refuses. Whatever it throws is dropped, since it may carry the string. A
   `parse` that returns a `Future` is an `ArgumentError`, since what it fails
   with would arrive after the read. It replaces the hand-written
   `Id.parse(json.string(k)) ?? (throw ...)`.
@@ -104,8 +104,9 @@ A few readers take a decoder's usual next step:
 
 ## Any JSON value
 
-`value(k)` gives a field as a `JsonValue`, and `JsonValue.decode` reads wire
-text of any kind into one. Its cases are `JsonObject`, `JsonList`,
+`value(k)` gives a field as a `JsonValue`, `valueOrNull(k)` gives null for an
+absent or null one, and `JsonValue.decode` reads wire text of any kind into
+one. Its cases are `JsonObject`, `JsonList`,
 `JsonString`, `JsonNumber`, `JsonBoolean` and `JsonNull`, so a switch over one
 is checked whole by the compiler:
 
@@ -120,12 +121,23 @@ String describe(JsonValue v) => switch (v) {
     };
 ```
 
+A switch over `valueOrNull(k)` names its two cases, a value and null, rather
+than ending in `_`, so the compiler still checks it whole and is_lint_rules'
+`no_default_on_closed_type` has nothing to report:
+
+```dart
+final note = switch (json.valueOrNull('note')) {
+  final v? => describe(v),
+  null => 'no note',
+};
+```
+
 Or read it as the kind you expect, refused otherwise: `asString()`,
 `asInteger()`, `asNumber()`, `asBoolean()`, `asObject()`, `asList()` and
 `asParsed(Id.parse, WantedPhrase('an id'))`. A `JsonList` hands out each
 element as a `JsonValue` that knows its place (`items[2]`). It is not a Dart
-`List`, so an element can't be tested with `is String` by mistake. `jsonEncode` writes every
-kind as the JSON it came from, and two values are equal when their contents
+`List`, so an element can't be tested with `is String` by mistake.
+`jsonEncode` writes every kind as the JSON it came from, and two values are equal when their contents
 are, wherever each was read from.
 
 ## Accepting only the fields a decoder reads
@@ -306,7 +318,9 @@ you're meant to catch, not a programming bug. Code that already catches
   and an object built from one (`withFields`, `without`, `merge`,
   `toMutable`) starts a new read: only a read hands out a path. `raw(k)`,
   `list(k)` and `obj['k']` give the values as stored, which know no path;
-  read through `value(k)` to keep it.
+  read through `value(k)` to keep it. So a refusal built around `raw(k)` has
+  only the path written into it by hand; read with `value(k)` instead and
+  refuse with `JsonFieldException.at(v.path, ...)`, whose path is whole.
 - **`parse` matches the map's runtime type.** `jsonDecode` always makes a
   string-keyed map, so its output is fine. A `Map<dynamic, dynamic>`, as YAML
   and Flutter platform channels deliver one, gives null even when every key is

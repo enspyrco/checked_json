@@ -56,6 +56,11 @@ no second writer to forget. It also carries the changes once planned as
   there no longer compiles. A phrase used in several places can be a named
   constant, `static const wanted = WantedPhrase('a case')`.
   `JsonFieldException.wanted` is still the `String`.
+- **A note on 0.6.0's advice** to delete hand-written path prefixes: that
+  holds where the value came from a read (`object`, `objects`, `value`, an
+  `as` reader). Around `raw(k)` the prefix was the only record of the path,
+  so read with `value(k)` and refuse with `JsonFieldException.at(v.path,
+  ...)` rather than deleting it.
 
 ### Carried from 0.6.1: `under(name)`, and a reader's key must be a constant
 
