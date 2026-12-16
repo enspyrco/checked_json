@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.2
+
+- **`valueAtKeyFromData(k)`** reads the field at a key the data supplied
+  (a name in a path a rule gives, a reference to another entry) as a
+  `JsonValue` whose path names it by position (`{n}`, counted as
+  `decodedFields` counts), so a refusal never repeats the key. Null when the
+  key is absent. Until now such a read went through `value(k)`, which the
+  analyzer warns on and whose refusals name the key, or through
+  `decodedFields` filtered by key, which builds every field. Inside
+  `strictly`, it counts the one field it read.
+
 ## 0.7.1
 
 - **`parse` counts a field's position in sorted order**, as `decodedFields`

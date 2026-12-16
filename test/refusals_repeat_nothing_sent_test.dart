@@ -137,6 +137,15 @@ final refusals = <String, void Function()>{
   'asParsed, a parse that throws with the text as source': () =>
       JsonValue.decode('"$secret"')
           .asParsed(int.parse, WantedPhrase('a count')),
+  'valueAtKeyFromData, a value of the wrong kind': () =>
+      JsonObject.decode('{"$secret": "$secret", "a": 1}')
+          .valueAtKeyFromData(secret)!
+          .asInteger(),
+  'valueAtKeyFromData, a field inside it': () =>
+      JsonObject.decode('{"$secret": {"n": "$secret"}}')
+          .valueAtKeyFromData(secret)!
+          .asObject()
+          .integer('n'),
   'a list element read by position': () =>
       JsonValue.decode('[1, "$secret"]').asList().last.asInteger(),
 };
@@ -255,5 +264,52 @@ void main() {
             .having((e) => '${e.path}', 'path', '{1}[999997]')),
       );
     }
+  });
+
+  group('valueAtKeyFromData', () {
+    final json = JsonObject.decode('{"z": 1, "b": null, "a": "s"}');
+
+    test('names the field by the position decodedFields gives it', () {
+      final where =
+          json.decodedFields((v) => v).singleWhere((f) => f.key == 'z').where;
+      expect(json.valueAtKeyFromData('z')!.path, where);
+      expect('${json.valueAtKeyFromData('z')!.path}', '{2}');
+      expect(
+        () => json.valueAtKeyFromData('a')!.asInteger(),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => '${e.path}', 'path', '{0}')),
+      );
+    });
+
+    test('is null for an absent key and JsonNull for a null field', () {
+      expect(json.valueAtKeyFromData('q'), isNull);
+      expect(json.valueAtKeyFromData('b'), isA<JsonNull>());
+    });
+
+    test('inside strictly, counts the field it read', () {
+      expect(
+        JsonObject.decode('{"k": 1}')
+            .strictly((r) => r.valueAtKeyFromData('k')!.asInteger()),
+        1,
+      );
+      expect(
+        () => JsonObject.decode('{"k": 1, "m": 2}')
+            .strictly((r) => r.valueAtKeyFromData('k')),
+        throwsA(isA<JsonFieldException>()),
+      );
+    });
+
+    test('a read after strictly has checked its object names no key', () {
+      late RecordingJsonReader kept;
+      JsonObject.decode('{"$secret": 1}').strictly((r) {
+        kept = r;
+        return r.valueAtKeyFromData(secret);
+      });
+      expect(
+        () => kept.valueAtKeyFromData(secret),
+        throwsA(isA<StateError>()
+            .having((e) => e.message, 'message', isNot(contains(secret)))),
+      );
+    });
   });
 }

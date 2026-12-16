@@ -8,7 +8,8 @@ import 'package:test/test.dart';
 void main() {
   test('every public reader marks its key @mustBeConst', () {
     // `has` and `raw` put their key in no path: neither refuses.
-    const noPath = {'has', 'raw'};
+    // valueAtKeyFromData's path names its field by position instead.
+    const noPath = {'has', 'raw', 'valueAtKeyFromData'};
     final unmarked = <String>[];
     String? member;
     for (final line

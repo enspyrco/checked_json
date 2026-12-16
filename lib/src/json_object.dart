@@ -263,6 +263,15 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   @override
   Iterable<MapEntry<String, Object?>> _allFields() => _fields.entries;
 
+  @override
+  ({int position, Object? value})? _dataKeyField(String k) {
+    if (!_fields.containsKey(k)) return null;
+    for (final (i, key) in _fields.keys.indexed) {
+      if (key == k) return (position: i, value: _fields[k]);
+    }
+    return null;
+  }
+
   /// This object with [more] laid over it: a new field is added, and one
   /// already present takes the new value. [more] is copied as
   /// [JsonObject.of] copies a map, and the keys are held sorted as there.
