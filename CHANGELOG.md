@@ -21,6 +21,17 @@
   Nothing else makes vouched text or numbers from data: `decode`, `of` and
   `parse` never do, so a number or string the sender sent still never
   reaches a refusal.
+- **`replaceNonInterchangeCharacters(text)`** puts U+FFFD in place of each
+  lone surrogate and noncharacter, one for each even when it takes two
+  code units, so the result always passes `isInterchangeText`. Text with
+  nothing to replace comes back as it is. It is for text that records
+  something already done (a program's output, a file that was read, a
+  response), which must be kept even where it cannot be stored as it is.
+  No door calls it: `decode`, `of`, `parse` and the rest still refuse such
+  text, so replacing is the caller's choice, made by name.
+- **`isInterchangeText(s)` is exported**, the rule every door holds a
+  string to. It and the replacement find a refused character through one
+  scanner, so the two cannot disagree.
 
 ## 0.7.2
 
