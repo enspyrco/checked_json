@@ -230,6 +230,38 @@ Three things a refusal can still name, because the code handed them over:
 - Whatever a `JsonObject` holds, through its `toString`, which is not a
   refusal: logging an object logs its fields.
 
+## Naming what a schema declares
+
+A value checked against a schema known only at run time (a model's tool
+call against the tool's input schema) is best refused in the schema's
+terms: "`count` is not an integer from 1 to 10". The schema's names and
+listed values are not the sender's text, but a reader's key must be a
+constant, so say once, for the whole schema, that the sender wrote none of
+it, and its keys and strings come out as `VouchedText`:
+
+```dart
+final schema = VouchedJsonValue.notWrittenBySender(entry.value('input'));
+for (final (:key, value: spec) in schema.field('properties').fields()) {
+  final v = call.vouchedValueOrNull(key);       // refusals name `count`
+  ...
+  throw JsonFieldException.at(v.path, WantedPhrase.integerFrom(1, 10));
+}
+```
+
+`vouchedValue(name)` refuses an absent field at its name. `WantedPhrase`
+builds a schema's bounds from numbers (`integerFrom`, `numberFrom`,
+`stringOfCodePoints`, each with either bound optional) and its listed
+values from `VouchedText` (`oneOf`), so a phrase still repeats nothing the
+sender wrote.
+
+checked_json cannot tell who wrote a value, so `notWrittenBySender` is the
+caller's claim, made where the author is known: the module that wrote the
+schema, or the reader that verified the entry holding it. Never wrap the
+call itself, a request body, or anything built from one: every key and
+string in it could then reach a refusal, and from there a log. Nothing in
+checked_json makes `VouchedText` from data any other way; `decode`, `of`
+and `parse` never do.
+
 ## Building one object from others
 
 Each of these gives a new `JsonObject`, so no map has to come out to be

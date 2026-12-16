@@ -8,6 +8,7 @@ import 'interchange_text.dart';
 
 part 'json_field_readers.dart';
 part 'json_value.dart';
+part 'vouched_json.dart';
 
 /// A JSON object: string keys, JSON values, read through the readers below.
 /// Holding one means the shape was checked, so nothing downstream checks it
@@ -404,8 +405,41 @@ final class JsonFieldException extends FormatException {
 final class WantedPhrase {
   const WantedPhrase(@mustBeConst this.text);
 
+  /// `an integer from 1 to 10`, `an integer of at least 1`, `an integer of
+  /// at most 10`, or `an integer` with neither bound: a schema's bounds,
+  /// which are numbers and so repeat nothing a sender wrote.
+  WantedPhrase.integerFrom(int? least, int? most)
+      : text = 'an integer${_bounds(least, most, ' from')}';
+
+  /// As [WantedPhrase.integerFrom], for any finite number.
+  WantedPhrase.numberFrom(num? least, num? most)
+      : text = 'a number${_bounds(least, most, ' from')}';
+
+  /// `a string of 1 to 200 code points`, `a string of at least 1 code
+  /// points`, and so on, counting code points as JSON Schema's `minLength`
+  /// does.
+  WantedPhrase.stringOfCodePoints(int? least, int? most)
+      : text = least == null && most == null
+            ? 'a string'
+            : 'a string${_bounds(least, most, ' of')} code points';
+
+  /// `one of "fast", "full"`: values a schema the sender did not write lists, each
+  /// written as a path writes a quoted name, so each is one line of
+  /// printable ASCII.
+  WantedPhrase.oneOf(Iterable<VouchedText> values)
+      : text = 'one of ${values.map((v) => _quoted(v.text)).join(', ')}';
+
   /// The phrase, which a refusal's message writes after `is not`.
   final String text;
+
+  /// The bounds as words, after [both] when there are two.
+  static String _bounds(num? least, num? most, String both) =>
+      switch ((least, most)) {
+        (null, null) => '',
+        (final l?, null) => ' of at least $l',
+        (null, final m?) => ' of at most $m',
+        (final l?, final m?) => '$both $l to $m',
+      };
 }
 
 /// Where a value is, from where the read began: `quote.text`, `quotes[2]`,
@@ -426,6 +460,11 @@ final class FieldPath {
   /// sender is no name the code knows: refuse it by [position].
   FieldPath named(@mustBeConst String name) =>
       FieldPath._([..._steps, _Named(name)]);
+
+  /// The field [name], a name the sender did not write (one the schema a
+  /// value is checked against requires), inside this one. See [VouchedText].
+  FieldPath vouched(VouchedText name) =>
+      FieldPath._([..._steps, _Named(name.text)]);
 
   /// The list element at [index], inside this one.
   FieldPath element(int index) => FieldPath._([..._steps, _Element(index)]);
