@@ -202,7 +202,9 @@ throw JsonFieldException.at(json.path.named('author'), WantedPhrase('an actor id
 
 The phrase is a `WantedPhrase`, whose text must be a constant: a refusal
 repeats nothing the sender wrote, so `WantedPhrase(name)` with a `name` read
-from the data is an analyzer warning, as a reader's variable key is.
+from the data is an analyzer warning, as a reader's variable key is. The one
+exception is a schema the sender did not write: see "Naming what a schema
+declares" below.
 
 There is no other way to make a `FieldPath`, and no code around a read adds to
 a refusal's path afterwards, so a path is never left out or written twice.
@@ -243,16 +245,19 @@ it, and its keys and strings come out as `VouchedText`:
 final schema = VouchedJsonValue.notWrittenBySender(entry.value('input'));
 for (final (:key, value: spec) in schema.field('properties').fields()) {
   final v = call.vouchedValueOrNull(key);       // refusals name `count`
-  ...
-  throw JsonFieldException.at(v.path, WantedPhrase.integerFrom(1, 10));
+  final most = spec.fieldOrNull('maximum')?.asVouchedInteger();
+  if (v != null && most != null && v.asInteger() > most.value) {
+    throw JsonFieldException.at(v.path, WantedPhrase.integerFrom(null, most));
+  }
 }
 ```
 
 `vouchedValue(name)` refuses an absent field at its name. `WantedPhrase`
-builds a schema's bounds from numbers (`integerFrom`, `numberFrom`,
-`stringOfCodePoints`, `listOfItems`, each with either bound optional) and its listed
-values from `VouchedText` (`oneOf`), so a phrase still repeats nothing the
-sender wrote.
+phrases a schema's bounds (`integerFrom`, `numberFrom`, `stringOfCodePoints`,
+`listOfItems`, either bound optional) from `VouchedNumber`s and its listed
+values (`oneOf`) from `VouchedText`s, so a phrase repeats no number or text
+the sender sent: a bound comes from the schema (`asVouchedInteger`) or from
+a constant (`VouchedNumber.constant(10)`), never from the call.
 
 checked_json cannot tell who wrote a value, so `notWrittenBySender` is the
 caller's claim, made where the author is known: the module that wrote the

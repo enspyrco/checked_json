@@ -7,11 +7,11 @@ part of 'json_object.dart';
 /// and into logs, so it never repeats their text.
 ///
 /// It is made in two ways only. In code, from a constant
-/// (`VouchedText('count')`), as a reader's key is. At run time, only from a
+/// (`VouchedText.constant('count')`), as a reader's key is. At run time, only from a
 /// [VouchedJsonValue], whose one constructor is where a caller says, by
 /// name, that the sender wrote none of a whole document.
 final class VouchedText {
-  const VouchedText(@mustBeConst this.text);
+  const VouchedText.constant(@mustBeConst this.text);
   const VouchedText._(this.text);
 
   final String text;
@@ -22,8 +22,32 @@ final class VouchedText {
   @override
   int get hashCode => Object.hash(VouchedText, text);
 
+  /// The text quoted as a path quotes a name, so interpolating one into a
+  /// log line keeps it to one line of printable ASCII; read [text] for the
+  /// text itself.
   @override
-  String toString() => text;
+  String toString() => _quoted(text);
+}
+
+/// A number the sender did not write, which a refusal may therefore repeat:
+/// a bound from the schema a value is checked against. Made, as
+/// [VouchedText] is, from a constant in code (`VouchedNumber.constant(10)`)
+/// or from a [VouchedJsonValue].
+final class VouchedNumber {
+  const VouchedNumber.constant(@mustBeConst this.value);
+  const VouchedNumber._(this.value);
+
+  final num value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VouchedNumber && other.value == value;
+
+  @override
+  int get hashCode => Object.hash(VouchedNumber, value);
+
+  @override
+  String toString() => '$value';
 }
 
 /// A JSON value the sender did not write, such as a tool's input schema
@@ -49,6 +73,12 @@ final class VouchedJsonValue {
 
   /// This string, as text a refusal may repeat.
   VouchedText asVouchedText() => VouchedText._(value.asString());
+
+  /// This whole number, as a bound a refusal may repeat.
+  VouchedNumber asVouchedInteger() => VouchedNumber._(value.asInteger());
+
+  /// This finite number, as a bound a refusal may repeat.
+  VouchedNumber asVouchedNumber() => VouchedNumber._(value.asNumber());
 
   /// The field [k] of this object, still vouched for; refused when absent.
   VouchedJsonValue field(@mustBeConst String k) =>

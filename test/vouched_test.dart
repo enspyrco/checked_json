@@ -42,18 +42,19 @@ void main() {
         }
       } else if (s.string('type') == 'integer') {
         final n = v.asInteger();
-        final (least, most) =
-            (s.integerOrNull('minimum'), s.integerOrNull('maximum'));
-        if ((least != null && n < least) || (most != null && n > most)) {
+        final least = spec.fieldOrNull('minimum')?.asVouchedInteger();
+        final most = spec.fieldOrNull('maximum')?.asVouchedInteger();
+        if ((least != null && n < least.value) ||
+            (most != null && n > most.value)) {
           throw JsonFieldException.at(
               v.path, WantedPhrase.integerFrom(least, most));
         }
       } else {
         final length = v.asString().runes.length;
-        final (least, most) =
-            (s.integerOrNull('minLength'), s.integerOrNull('maxLength'));
-        if ((least != null && length < least) ||
-            (most != null && length > most)) {
+        final least = spec.fieldOrNull('minLength')?.asVouchedInteger();
+        final most = spec.fieldOrNull('maxLength')?.asVouchedInteger();
+        if ((least != null && length < least.value) ||
+            (most != null && length > most.value)) {
           throw JsonFieldException.at(
               v.path, WantedPhrase.stringOfCodePoints(least, most));
         }
@@ -98,24 +99,42 @@ void main() {
   });
 
   group('the phrases', () {
+    VouchedNumber n(int v) =>
+        VouchedJsonValue.notWrittenBySender(JsonValue.decode('$v'))
+            .asVouchedInteger();
+
     test('give each bound that is there', () {
-      expect(WantedPhrase.integerFrom(1, 10).text, 'an integer from 1 to 10');
+      expect(WantedPhrase.integerFrom(n(1), n(10)).text,
+          'an integer from 1 to 10');
+      expect(WantedPhrase.integerFrom(n(1), null).text,
+          'an integer of at least 1');
+      expect(WantedPhrase.integerFrom(null, n(10)).text,
+          'an integer of at most 10');
       expect(
-          WantedPhrase.integerFrom(1, null).text, 'an integer of at least 1');
-      expect(
-          WantedPhrase.integerFrom(null, 10).text, 'an integer of at most 10');
+          WantedPhrase.integerFrom(n(3), n(3)).text, 'an integer equal to 3');
       expect(WantedPhrase.integerFrom(null, null).text, 'an integer');
-      expect(WantedPhrase.numberFrom(0.5, 2).text, 'a number from 0.5 to 2');
-      expect(WantedPhrase.stringOfCodePoints(1, 200).text,
-          'a string of 1 to 200 code points');
-      expect(WantedPhrase.stringOfCodePoints(null, 5).text,
-          'a string of at most 5 code points');
-      expect(WantedPhrase.stringOfCodePoints(null, null).text, 'a string');
-      expect(WantedPhrase.listOfItems(1, 5).text, 'a list of 1 to 5 items');
       expect(
-          WantedPhrase.listOfItems(2, null).text, 'a list of at least 2 items');
-      expect(WantedPhrase.listOfItems(null, 100).text,
-          'a list of at most 100 items');
+          WantedPhrase.numberFrom(
+                  VouchedJsonValue.notWrittenBySender(JsonValue.decode('0.5'))
+                      .asVouchedNumber(),
+                  const VouchedNumber.constant(2))
+              .text,
+          'a number from 0.5 to 2');
+      expect(WantedPhrase.stringOfCodePoints(n(1), n(200)).text,
+          'a string of 1 to 200 code points');
+      expect(WantedPhrase.stringOfCodePoints(n(1), null).text,
+          'a string of at least 1 code point');
+      expect(WantedPhrase.stringOfCodePoints(null, n(5)).text,
+          'a string of at most 5 code points');
+      expect(WantedPhrase.stringOfCodePoints(n(3), n(3)).text,
+          'a string of exactly 3 code points');
+      expect(WantedPhrase.stringOfCodePoints(null, null).text, 'a string');
+      expect(
+          WantedPhrase.listOfItems(n(1), n(5)).text, 'a list of 1 to 5 items');
+      expect(WantedPhrase.listOfItems(n(2), null).text,
+          'a list of at least 2 items');
+      expect(WantedPhrase.listOfItems(null, n(1)).text,
+          'a list of at most 1 item');
       expect(WantedPhrase.listOfItems(null, null).text, 'a list');
     });
 
@@ -123,26 +142,38 @@ void main() {
       final odd = VouchedJsonValue.notWrittenBySender(
               JsonValue.decode('"two\\nlines \\"q\\""'))
           .asVouchedText();
-      expect(WantedPhrase.oneOf([const VouchedText('a'), odd]).text,
+      expect(WantedPhrase.oneOf([const VouchedText.constant('a'), odd]).text,
           'one of "a", "two\\u000alines \\"q\\""');
+      expect('$odd', '"two\\u000alines \\"q\\""');
+      expect(odd.text, 'two\nlines "q"');
+    });
+
+    test('say so when a schema lists no values', () {
+      expect(WantedPhrase.oneOf(const []).text, 'one of no listed values');
     });
   });
 
   test('a vouched name is written as a path writes any name', () {
     final call = JsonObject.decode('{"a.b": 1}');
-    expect('${call.path.vouched(const VouchedText('a.b'))}', '"a.b"');
-    expect('${call.vouchedValue(const VouchedText('a.b')).path}', '"a.b"');
+    expect('${call.path.vouched(const VouchedText.constant('a.b'))}', '"a.b"');
+    expect('${call.vouchedValue(const VouchedText.constant('a.b')).path}',
+        '"a.b"');
   });
 
-  // Text that came through decode, of or parse becomes VouchedText only
-  // through the one constructor that says the sender wrote none of it.
-  test('nothing but notWrittenBySender makes vouched text from data', () {
+  // Text that came through decode, of or parse becomes vouched only through
+  // the one constructor that says the sender wrote none of it. Matched by
+  // name, not call, so a tear-off or a line break before `(` counts too.
+  test('nothing but vouched_json.dart makes vouched text or numbers', () {
     final makers = <String>[];
-    for (final file in Directory('lib/src').listSync().whereType<File>()) {
-      final lines = file.readAsLinesSync();
-      for (final (i, line) in lines.indexed) {
-        if (line.contains('VouchedText._(') ||
-            line.contains('VouchedJsonValue.notWrittenBySender(')) {
+    final made = RegExp(r'VouchedText\._|VouchedNumber\._|'
+        r'VouchedJsonValue\.notWrittenBySender|'
+        r'Vouched(Text|Number)\.constant');
+    for (final file in Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))) {
+      for (final (i, line) in file.readAsLinesSync().indexed) {
+        if (made.hasMatch(line)) {
           makers.add('${file.uri.pathSegments.last}:${i + 1}');
         }
       }

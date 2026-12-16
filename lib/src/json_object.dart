@@ -360,9 +360,10 @@ final class MutableJsonObject extends MapBase<String, Object?> {
 /// wants to tell "this field is wrong" apart from any other failure catches
 /// this type alone.
 ///
-/// It repeats only what code wrote: [path] is built from the names the code
-/// asked for and from positions, and no value or text appears in it or the
-/// message. A name the code asked for is whatever it passed, so code that
+/// It repeats nothing the sender wrote: [path] is built from the names the
+/// code asked for, names from a schema the sender did not write
+/// ([VouchedText]), and positions, and no value or text the sender wrote
+/// appears in it or the message. A name the code asked for is whatever it passed, so code that
 /// reads a field by a key it took from the data (`table.number(k)`) names
 /// that key; [JsonObject.decodedFields] reads such an object by position
 /// instead.
@@ -399,54 +400,63 @@ final class JsonFieldException extends FormatException {
 
 /// What a refused value should have been, as a phrase: `WantedPhrase('a
 /// message id')`. A refusal repeats nothing the sender wrote, so the phrase
-/// is a constant in the code, never one built from the data:
-/// `WantedPhrase(name)` with a `name` read at run time is an analyzer
-/// warning, as a reader's variable key is.
+/// is a constant in the code or is built from what the sender did not
+/// write: a schema's bounds and listed values ([VouchedNumber],
+/// [VouchedText]). `WantedPhrase(name)` with a `name` read at run time is
+/// an analyzer warning, as a reader's variable key is.
 final class WantedPhrase {
   const WantedPhrase(@mustBeConst this.text);
 
   /// `an integer from 1 to 10`, `an integer of at least 1`, `an integer of
-  /// at most 10`, or `an integer` with neither bound: a schema's bounds,
-  /// which are numbers and so repeat nothing a sender wrote.
-  WantedPhrase.integerFrom(int? least, int? most)
-      : text = 'an integer${_bounds(least, most, ' from')}';
+  /// at most 10`, `exactly 3`, or `an integer` with neither bound. The
+  /// bounds are [VouchedNumber]s, from a schema the sender did not write or
+  /// from a constant, so a number the sender sent never reaches a refusal.
+  WantedPhrase.integerFrom(VouchedNumber? least, VouchedNumber? most)
+      : text = 'an integer${_bounds(least?.value, most?.value, null)}';
 
   /// As [WantedPhrase.integerFrom], for any finite number.
-  WantedPhrase.numberFrom(num? least, num? most)
-      : text = 'a number${_bounds(least, most, ' from')}';
+  WantedPhrase.numberFrom(VouchedNumber? least, VouchedNumber? most)
+      : text = 'a number${_bounds(least?.value, most?.value, null)}';
 
   /// `a string of 1 to 200 code points`, `a string of at least 1 code
-  /// points`, and so on, counting code points as JSON Schema's `minLength`
-  /// does.
-  WantedPhrase.stringOfCodePoints(int? least, int? most)
-      : text = least == null && most == null
-            ? 'a string'
-            : 'a string${_bounds(least, most, ' of')} code points';
+  /// point`, `a string of exactly 3 code points`, or `a string`, counting
+  /// code points as JSON Schema's `minLength` does.
+  WantedPhrase.stringOfCodePoints(VouchedNumber? least, VouchedNumber? most)
+      : text = 'a string${_bounds(least?.value, most?.value, 'code point')}';
 
-  /// `a list of 1 to 5 items`, `a list of at least 2 items`, and so on, as
+  /// `a list of 1 to 5 items`, `a list of at least 1 item`, and so on, as
   /// JSON Schema's `minItems` and `maxItems` bound one.
-  WantedPhrase.listOfItems(int? least, int? most)
-      : text = least == null && most == null
-            ? 'a list'
-            : 'a list${_bounds(least, most, ' of')} items';
+  WantedPhrase.listOfItems(VouchedNumber? least, VouchedNumber? most)
+      : text = 'a list${_bounds(least?.value, most?.value, 'item')}';
 
-  /// `one of "fast", "full"`: values a schema the sender did not write lists, each
-  /// written as a path writes a quoted name, so each is one line of
-  /// printable ASCII.
+  /// `one of "fast", "full"`: values a schema the sender did not write
+  /// lists, each written as a path writes a quoted name, so each is one
+  /// line of printable ASCII. With none listed, `one of no listed values`.
   WantedPhrase.oneOf(Iterable<VouchedText> values)
-      : text = 'one of ${values.map((v) => _quoted(v.text)).join(', ')}';
+      : text = values.isEmpty
+            ? 'one of no listed values'
+            : 'one of ${values.map((v) => _quoted(v.text)).join(', ')}';
 
   /// The phrase, which a refusal's message writes after `is not`.
   final String text;
 
-  /// The bounds as words, after [both] when there are two.
-  static String _bounds(num? least, num? most, String both) =>
-      switch ((least, most)) {
-        (null, null) => '',
-        (final l?, null) => ' of at least $l',
-        (null, final m?) => ' of at most $m',
-        (final l?, final m?) => '$both $l to $m',
-      };
+  /// The bounds as words after the kind: a count of [unit] when there is
+  /// one (` of 1 to 5 items`, ` of at least 1 item`, ` of exactly 3
+  /// items`), plain numbers when there is not (` from 1 to 10`, ` of at
+  /// least 1`, ` equal to 3`), and nothing with neither bound.
+  static String _bounds(num? least, num? most, String? unit) {
+    String count(num n) =>
+        unit == null ? '$n' : '$n ${n == 1 ? unit : '${unit}s'}';
+    return switch ((least, most)) {
+      (null, null) => '',
+      (final l?, final m?) when l == m =>
+        unit == null ? ' equal to $l' : ' of exactly ${count(l)}',
+      (final l?, null) => ' of at least ${count(l)}',
+      (null, final m?) => ' of at most ${count(m)}',
+      (final l?, final m?) =>
+        unit == null ? ' from $l to $m' : ' of $l to ${count(m)}',
+    };
+  }
 }
 
 /// Where a value is, from where the read began: `quote.text`, `quotes[2]`,
