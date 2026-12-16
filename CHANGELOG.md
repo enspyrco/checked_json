@@ -56,6 +56,22 @@ no second writer to forget. It also carries the changes once planned as
   there no longer compiles. A phrase used in several places can be a named
   constant, `static const wanted = WantedPhrase('a case')`.
   `JsonFieldException.wanted` is still the `String`.
+- **A value stands for at most `jsonValueCountLimit` (1,000,000) values**,
+  counting itself and every value inside at every place it appears
+  (`{"a": [1, 2]}` is 4). A Dart value can hold one list or `JsonObject` at
+  many places, and the depth limit doesn't bound that: sixty levels that
+  each hold the one below twice stand for 2^60 values, and `parse`, `of`,
+  `jsonEncode`, `==` and `hashCode` would each walk all of them. Every door
+  now refuses past the limit: `decode` and
+  `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` with a
+  `FormatException` at the offset where the count passes it (`more than
+  1000000 values in all`); `of`, `parse`, `JsonValue.parse`, `withFields`
+  and `MutableJsonObject` with a `JsonFieldException` at that path (`within
+  1000000 values in all`), and `merge` and `toJsonObject` at the root. A
+  copy stops where the count passes the limit, so it does no more than a
+  million values' work, and a `JsonObject` kept as it is counts as the
+  values it stands for. Decoded text over a million values, about 2 MB of
+  `0,` or more, was accepted until now and is refused.
 - **A note on 0.6.0's advice** to delete hand-written path prefixes: that
   holds where the value came from a read (`object`, `objects`, `value`, an
   `as` reader). Around `raw(k)` the prefix was the only record of the path,

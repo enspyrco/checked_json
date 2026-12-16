@@ -40,7 +40,8 @@ sealed class JsonValue {
   factory JsonValue.parse(Object? value) => switch (value) {
         final JsonValue v => v,
         _ => _valueAt(
-            _frozen(value, const [], 0, _FieldsNamedBy.position), const []),
+            _frozen(value, const [], 0, _FieldsNamedBy.position, _ValueCount()),
+            const []),
       };
 
   /// How the read that handed out this value reached it, to build a

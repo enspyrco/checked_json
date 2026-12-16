@@ -46,12 +46,19 @@ part 'json_value.dart';
 final class JsonObject extends UnmodifiableMapBase<String, Object?>
     with _Routed, _JsonFieldReaders, _ValueReaders
     implements JsonValue {
-  const JsonObject._(this._fields, this._depth, [this._route = const []]);
+  const JsonObject._(this._fields, this._depth, this._size,
+      [this._route = const []]);
 
-  /// [fields], already frozen, as a [JsonObject] whose depth is measured,
-  /// held with its keys in RFC 8785's order.
+  /// [fields], already frozen, as a [JsonObject] whose depth and size are
+  /// measured, held with its keys in RFC 8785's order. Refused when it
+  /// would stand for more than [jsonValueCountLimit] values.
   JsonObject._frozen(Map<String, Object?> fields)
-      : this._(_sortedByKey(fields), 1 + _deepestValue(fields.values));
+      : this._measured(_sortedByKey(fields), _measure(fields.values));
+
+  JsonObject._measured(
+    Map<String, Object?> fields,
+    ({int depth, int size}) inside,
+  ) : this._(fields, 1 + inside.depth, 1 + inside.size);
 
   final Map<String, Object?> _fields;
 
@@ -75,15 +82,20 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
 
   /// These fields, reached by [route].
   JsonObject _reachedBy(List<_Step> route) =>
-      JsonObject._(_fields, _depth, List.unmodifiable(route));
+      JsonObject._(_fields, _depth, _size, List.unmodifiable(route));
 
   /// These fields with no route, for storing inside another object.
   JsonObject get _unrouted =>
-      _route.isEmpty ? this : JsonObject._(_fields, _depth);
+      _route.isEmpty ? this : JsonObject._(_fields, _depth, _size);
 
   /// How many objects and lists deep this one goes, counting itself: `{}`
   /// is 1 and `{"a": [{}]}` is 3. Never more than [jsonObjectNestingLimit].
   final int _depth;
+
+  /// How many values this object stands for, counting itself and every
+  /// value inside at every place it appears: `{"a": [1, 2]}` is 4. Never
+  /// more than [jsonValueCountLimit], so walking one always ends.
+  final int _size;
 
   /// A copy of [fields], all the way down, as a `toJson` returns one.
   ///
@@ -136,7 +148,7 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   String toString() => _fields.toString();
 
   /// The object with no fields.
-  static const empty = JsonObject._({}, 1);
+  static const empty = JsonObject._({}, 1, 1);
 
   /// One object with the fields of each of [parts], in order: a later part's
   /// field takes the place of an earlier one's.
@@ -308,7 +320,7 @@ final class MutableJsonObject extends MapBase<String, Object?> {
   @override
   void operator []=(String key, Object? value) =>
       _fields[_interchangeName(key, [_Named(key)])] =
-          _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key);
+          _frozen(value, [_Named(key)], 1, _FieldsNamedBy.key, _ValueCount());
 
   @override
   Object? remove(Object? key) => _fields.remove(key);
@@ -517,19 +529,29 @@ String _quoted(String name) {
   return (out..write('"')).toString();
 }
 
-/// The depth of the deepest of [values], already frozen: a [JsonObject]'s
-/// own, a list's one more than its deepest element's, anything else 0.
-int _deepestValue(Iterable<Object?> values) {
+/// The depth of the deepest of [values], already frozen, and how many
+/// values they stand for together: a [JsonObject] its own depth and size, a
+/// list one more than its elements', anything else no depth and 1. Refused
+/// as soon as the size passes [jsonValueCountLimit]; the depth needs no
+/// check, since every door has already held it to [jsonObjectNestingLimit].
+({int depth, int size}) _measure(Iterable<Object?> values) {
   var deepest = 0;
+  var size = 0;
   for (final v in values) {
-    final d = switch (v) {
-      final JsonObject o => o._depth,
-      final List<Object?> l => 1 + _deepestValue(l),
-      _ => 0,
+    final (:depth, size: one) = switch (v) {
+      final JsonObject o => (depth: o._depth, size: o._size),
+      final List<Object?> l => switch (_measure(l)) {
+          (:final depth, :final size) => (depth: 1 + depth, size: 1 + size),
+        },
+      _ => (depth: 0, size: 1),
     };
-    if (d > deepest) deepest = d;
+    if (depth > deepest) deepest = depth;
+    size += one;
+    // One less than the limit, since the object or list holding these
+    // values is one more.
+    if (size >= jsonValueCountLimit) throw _tooMany(const []);
   }
-  return deepest;
+  return (depth: deepest, size: size);
 }
 
 /// How a refusal names a field reached through a map's keys.
@@ -556,12 +578,16 @@ Map<String, Object?> _frozenFields(
   _FieldsNamedBy by, {
   List<_Step> at = const [],
   int above = 1,
+  _ValueCount? count,
 }) {
+  // A copy that starts here counts the object being made as its first value.
+  final counted = count ?? (_ValueCount()..add(1, at));
   final copy = <String, Object?>{};
   for (final (i, MapEntry(:key, :value)) in fields.entries.indexed) {
     final name = _stringKey(key, at);
     final field = [...at, by.step(name, i)];
-    copy[_interchangeName(name, field)] = _frozen(value, field, above, by);
+    copy[_interchangeName(name, field)] =
+        _frozen(value, field, above, by, counted);
   }
   return Map.unmodifiable(copy);
 }
@@ -573,42 +599,69 @@ String _interchangeName(String name, List<_Step> field) =>
         ? name
         : throw JsonFieldException._at(field, interchangeNameWanted);
 
+/// How many values one copy has made so far, counting a [JsonObject] it
+/// keeps as the values it stands for. It refuses at the place where the
+/// count passes [jsonValueCountLimit], so a copy of a value that holds one
+/// list at many places stops there, rather than copying it at each.
+final class _ValueCount {
+  int _made = 0;
+
+  void add(int values, List<_Step> at) {
+    _made += values;
+    if (_made > jsonValueCountLimit) throw _tooMany(at);
+  }
+}
+
 /// [value], found at [at] with [above] objects and lists around it, copied
 /// all the way down: each map into a [JsonObject] and each list into one
-/// that refuses changes. A [JsonObject] is kept as it is.
+/// that refuses changes. A [JsonObject] is kept as it is. Each value copied
+/// is added to [count].
 Object? _frozen(
   Object? value,
   List<_Step> at,
   int above,
   _FieldsNamedBy by,
-) =>
-    switch (value) {
-      null || bool() => value,
-      final String s when isInterchangeText(s) => s,
-      String() => throw JsonFieldException._at(at, interchangeTextWanted),
-      final num n when n.isFinite => canonicalNumber(n) ??
-          (throw JsonFieldException._at(at, canonicalNumberWanted)),
-      final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
-        throw _tooDeep(at),
-      final JsonObject o => o._unrouted,
-      // Any other value a read handed out is stored as the plain value it
-      // holds, with no route. This arm stays below the JsonObject one, whose
-      // toJson is itself, so moving it up would recurse without end.
-      final JsonValue v => _frozen(v.toJson(), at, above, by),
-      Map<Object?, Object?>() ||
-      List<Object?>() when above >= jsonObjectNestingLimit =>
-        throw _tooDeep(at),
-      final Map<Object?, Object?> m =>
-        JsonObject._frozen(_frozenFields(m, by, at: at, above: above + 1)),
-      final List<Object?> l => List<Object?>.unmodifiable([
-          for (final (i, x) in l.indexed)
-            _frozen(x, [...at, _Element(i)], above + 1, by),
-        ]),
-      _ => throw JsonFieldException._at(at, 'a JSON value'),
-    };
+  _ValueCount count,
+) {
+  count.add(
+      switch (value) {
+        final JsonObject o => o._size,
+        // Counted as the plain value it holds, by the call below.
+        JsonValue() => 0,
+        _ => 1,
+      },
+      at);
+  return switch (value) {
+    null || bool() => value,
+    final String s when isInterchangeText(s) => s,
+    String() => throw JsonFieldException._at(at, interchangeTextWanted),
+    final num n when n.isFinite => canonicalNumber(n) ??
+        (throw JsonFieldException._at(at, canonicalNumberWanted)),
+    final JsonObject o when above + o._depth > jsonObjectNestingLimit =>
+      throw _tooDeep(at),
+    final JsonObject o => o._unrouted,
+    // Any other value a read handed out is stored as the plain value it
+    // holds, with no route. This arm stays below the JsonObject one, whose
+    // toJson is itself, so moving it up would recurse without end.
+    final JsonValue v => _frozen(v.toJson(), at, above, by, count),
+    Map<Object?, Object?>() ||
+    List<Object?>() when above >= jsonObjectNestingLimit =>
+      throw _tooDeep(at),
+    final Map<Object?, Object?> m => JsonObject._frozen(
+        _frozenFields(m, by, at: at, above: above + 1, count: count)),
+    final List<Object?> l => List<Object?>.unmodifiable([
+        for (final (i, x) in l.indexed)
+          _frozen(x, [...at, _Element(i)], above + 1, by, count),
+      ]),
+    _ => throw JsonFieldException._at(at, 'a JSON value'),
+  };
+}
 
 JsonFieldException _tooDeep(List<_Step> at) => JsonFieldException._at(
     at, 'within $jsonObjectNestingLimit levels of objects and lists');
+
+JsonFieldException _tooMany(List<_Step> at) =>
+    JsonFieldException._at(at, 'within $jsonValueCountLimit values in all');
 
 /// [m], fresh from [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] and
 /// seen by no one else, as a [JsonObject]: each object inside is wrapped in

@@ -341,6 +341,15 @@ you're meant to catch, not a programming bug. Code that already catches
   `decodeJsonRefusingDuplicateKeysAndUnsafeIntegers` does.
   Without the limit, a 30 KB body nested 5,000 deep would end the program
   with a `StackOverflowError`, here or in `jsonEncode`.
+- **A value stops at a million values.** A value stands for at most
+  `jsonValueCountLimit` (1,000,000) values, counting itself and every value
+  inside at every place it appears, and every door refuses more: `decode`
+  at the offset where the count passes it (`more than 1000000 values in
+  all`), the others with a `JsonFieldException` at that path (`within
+  1000000 values in all`). Text can't say one value twice, but a Dart value
+  can hold one list or `JsonObject` at many places: sixty levels that each
+  hold the one below twice stand for 2^60 values, which no copy,
+  `jsonEncode`, `==` or `hashCode` would finish.
 
 ## Licence
 
