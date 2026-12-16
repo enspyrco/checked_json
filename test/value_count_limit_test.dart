@@ -24,7 +24,7 @@ void main() {
   /// with an exponent, an empty object, a list holding an empty list (2),
   /// and a list holding [zeros] zeros. Keys are not values.
   String mixedOf(int zeros) => '{"k":"s","t":true,"f":false,"n":null,'
-      '"x":-1.5e3,"o":{},"l":[[]],"pad":[${List.filled(zeros, '0').join(',')}]}';
+      '"x":-1.5e3,"o":{},"l":[[]],"zeros":[${List.filled(zeros, '0').join(',')}]}';
 
   group('exactly the limit is accepted and one more refused', () {
     final atLimit = mixedOf(jsonValueCountLimit - 10);
@@ -45,7 +45,7 @@ void main() {
       expect(JsonObject.of(atLimitMap), hasLength(8));
       expect(JsonValue.parse(atLimitMap), isA<JsonObject>());
       expect(() => JsonObject.parse(overLimitMap), refusedAt('{7}[999990]'));
-      expect(() => JsonObject.of(overLimitMap), refusedAt('pad[999990]'));
+      expect(() => JsonObject.of(overLimitMap), refusedAt('zeros[999990]'));
       expect(() => JsonValue.parse(overLimitMap), refusedAt('{7}[999990]'));
     });
   });

@@ -72,7 +72,7 @@ void main() {
           'x': 1,
           'key': {'k': DateTime(2026)},
         }),
-        refusedAt('{1}{0}'),
+        refusedAt('{0}{0}'),
       );
     });
 
