@@ -177,7 +177,8 @@ Change decodeChange(JsonObject json) =>
 A refusal names only what the decoding code wrote, never what the sender
 wrote. A `JsonFieldException` names a field the decoder asked for
 (`quote.text`), a list position (`quotes[2]`), or, inside a value no decoder
-read by name, a field's position among its object's fields (`{1}[0]`). A
+read by name, a field's position among its object's fields, sorted by key
+(`{1}[0]`). A
 name of anything but letters, digits, `_`, `-` and `$` is written quoted
 (`""`, `"a.b"`), with a line break or any other character outside printable
 ASCII escaped, so a path is one line and an empty `path` means the value the

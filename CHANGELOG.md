@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1
+
+- **`parse` counts a field's position in sorted order**, as `decodedFields`
+  and `FieldPath.position` do. 0.7.0 numbered a refusal from `parse` (and
+  `JsonValue.parse`) in the order the sender wrote the keys, so the same
+  field could be `{2}` there and `{0}` from `decodedFields`. Now `{n}`
+  names one field however the keys were sent.
+- Every copying door (`of`, `parse`, `withFields`, `MutableJsonObject`)
+  walks fields in sorted order, so where a copy past
+  `jsonValueCountLimit` is refused depends on the value, not on the order
+  its keys were added.
+
 ## 0.7.0
 
 Breaking. A `JsonObject` holds only the RFC 8785 (JSON Canonicalization

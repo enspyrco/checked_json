@@ -219,4 +219,41 @@ void main() {
           .having((e) => '${e.path}', 'path', '{1}[0]{0}')),
     );
   });
+
+  test('a position counts fields in sorted order, however they were sent', () {
+    final sent = {'z': 1, 'b': 2, 'a': 3, 'c': 4};
+    final where = JsonObject.parse(sent)!
+        .decodedFields((v) => v)
+        .singleWhere((f) => f.key == 'a')
+        .where;
+    expect(
+      () => JsonObject.parse({...sent, 'a': DateTime(2026)}),
+      throwsA(isA<JsonFieldException>()
+          .having((e) => e.path, 'path', where)
+          .having((e) => '${e.path}', 'path', '{0}')),
+    );
+    expect(
+      () => JsonObject.parse({
+        'b': {'y': 1, 'x': DateTime(2026)},
+        'a': 1,
+      }),
+      throwsA(isA<JsonFieldException>()
+          .having((e) => '${e.path}', 'path', '{1}{0}')),
+    );
+  });
+
+  test('a copy too big is refused at one place, however its fields were sent',
+      () {
+    final big = List.filled(jsonValueCountLimit, 0);
+    for (final fields in [
+      {'a': 0, 'b': big},
+      {'b': big, 'a': 0},
+    ]) {
+      expect(
+        () => JsonObject.parse(fields),
+        throwsA(isA<JsonFieldException>()
+            .having((e) => '${e.path}', 'path', '{1}[999997]')),
+      );
+    }
+  });
 }

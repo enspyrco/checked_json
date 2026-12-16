@@ -184,7 +184,8 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// A map is copied as [JsonObject.of] copies one, since whoever passed it
   /// may still hold it; a [JsonObject] is itself. Its keys are taken to be
   /// the sender's, so a refusal from the copy names a field by its position
-  /// (`{1}[0]`), never by its key. A later read that names a key in code is
+  /// among the keys sorted, as [decodedFields] counts (`{1}[0]`), never by
+  /// its key. A later read that names a key in code is
   /// refused by that name.
   ///
   /// The test is the map's runtime type, which `jsonDecode` always makes
@@ -559,8 +560,9 @@ enum _FieldsNamedBy {
   /// By key (`a.b`), for a map our own code built, whose keys it wrote.
   key,
 
-  /// By position among its object's fields (`{0}{1}`), for a value from
-  /// outside, whose keys are the sender's and are never repeated.
+  /// By position among its object's fields, sorted by key (`{0}{1}`), for
+  /// a value from outside, whose keys are the sender's and are never
+  /// repeated.
   position;
 
   /// The step to the [i]th field of an object, whose key is [key].
@@ -582,9 +584,12 @@ Map<String, Object?> _frozenFields(
 }) {
   // A copy that starts here counts the object being made as its first value.
   final counted = count ?? (_ValueCount()..add(1, at));
+  // Walked in the order the copy holds them, so a position and the place a
+  // count passes its limit depend on the fields, not the order they came in.
+  final names = [for (final key in fields.keys) _stringKey(key, at)]..sort();
   final copy = <String, Object?>{};
-  for (final (i, MapEntry(:key, :value)) in fields.entries.indexed) {
-    final name = _stringKey(key, at);
+  for (final (i, name) in names.indexed) {
+    final value = fields[name];
     final field = [...at, by.step(name, i)];
     copy[_interchangeName(name, field)] =
         _frozen(value, field, above, by, counted);
