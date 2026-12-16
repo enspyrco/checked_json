@@ -100,7 +100,8 @@ A few readers take a decoder's usual next step:
   where it is, so a refusal inside names its whole path: `quote.text`,
   `quotes[2].text`.
 - `decodedFields(read)` reads an object used as a dictionary, whose keys are
-  data; see below.
+  data, and `valueAtKeyFromData(k)` reads one field of it at a key the data
+  supplied; see below.
 
 ## Any JSON value
 
@@ -217,7 +218,7 @@ Three things a refusal can still name, because the code handed them over:
   `@mustBeConst`, so the analyzer warns at `table.number(k)` when `k` is a
   variable, and `dart analyze` fails on a warning. A key the code knows is a
   literal or a `const`; an object used as a dictionary, whose keys are the
-  sender's, is read with `decodedFields`. A helper that takes a key and
+  sender's, is read with `decodedFields` or `valueAtKeyFromData`. A helper that takes a key and
   reads it warns too: hand it the value, read where the key is written.
   The name given to `under` is held the same way: `JsonObject.parse(raw)!
   .under('decided')` makes every refusal read from it start `decided.`, for
@@ -268,6 +269,15 @@ A position counts fields in the order the object holds them, sorted by key
 that order. Two keys that parse to the same
 thing are the caller's to refuse, by their two positions. Inside `strictly`,
 `decodedFields` counts every field as read.
+
+To read one field at a key the data supplied (a name in a path a rule
+gives, a reference to another entry), `valueAtKeyFromData(k)` gives it as a
+`JsonValue` named by that same position, or null when it is absent:
+
+```dart
+final step = object.valueAtKeyFromData(name);    // path `rules{4}`, not the key
+if (step == null) throw JsonFieldException.at(object.path, WantedPhrase('the field the rule names'));
+```
 
 `jsonEncode` writes a `JsonObject` as it is, so encoding needs no map. A `JsonObject` is
 itself a read-only `Map`, so it can be passed where some other package's API

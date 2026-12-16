@@ -17,6 +17,10 @@ mixin _JsonFieldReaders on _Routed {
   /// Every field, in order, each counted as read.
   Iterable<MapEntry<String, Object?>> _allFields();
 
+  /// The field at [k], a key the data supplied, with its position among the
+  /// fields; null when it is absent. Counted as read.
+  ({int position, Object? value})? _dataKeyField(String k);
+
   /// A refusal of the field the code named [k], on this object's route.
   JsonFieldException _refused(String k, String wanted) =>
       JsonFieldException._at([..._route, _Named(k)], wanted);
@@ -199,6 +203,20 @@ mixin _JsonFieldReaders on _Routed {
           }(),
       ]);
 
+  /// The field at [k], a key taken from the data (a name in a path a rule
+  /// gives, a reference to another entry), as a [JsonValue] whose path names
+  /// it by its position among the fields, as [decodedFields] counts, so a
+  /// refusal never repeats [k]. Null when [k] is absent; a field present as
+  /// null is [JsonNull].
+  ///
+  /// A key the code itself names is read with [value], whose refusals name
+  /// it.
+  JsonValue? valueAtKeyFromData(String k) => switch (_dataKeyField(k)) {
+        null => null,
+        (:final position, :final value) =>
+          _valueAt(value, [..._route, _Positioned(position)]),
+      };
+
   /// The field as a list, or a [JsonFieldException] saying it should have
   /// been [wanted], so a reader of a list of something names the whole shape
   /// whichever way the field is wrong.
@@ -236,6 +254,18 @@ final class RecordingJsonReader with _Routed, _JsonFieldReaders {
     // key: these keys are the sender's.
     _asked.addAll(_json._fields.keys);
     return _json._fields.entries;
+  }
+
+  @override
+  ({int position, Object? value})? _dataKeyField(String k) {
+    // Checked here rather than through _note, whose message names the key:
+    // this key is the sender's.
+    if (_closed) {
+      throw StateError('a field read after its object was checked: keep no '
+          'reader past the strictly that made it');
+    }
+    _asked.add(k);
+    return _json._dataKeyField(k);
   }
 
   var _closed = false;
