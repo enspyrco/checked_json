@@ -32,6 +32,7 @@
 - **`isInterchangeText(s)` is exported**, the rule every door holds a
   string to. It and the replacement find a refused character through one
   scanner, so the two cannot disagree.
+- Development only: is_lint_rules ^0.1.10.
 
 ## 0.7.2
 
