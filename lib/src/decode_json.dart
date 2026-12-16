@@ -12,6 +12,16 @@ import 'interchange_text.dart';
 /// `jsonEncode` itself runs out somewhere between 1,000 and 5,000 levels.
 const jsonObjectNestingLimit = 512;
 
+/// The most values one JSON value may stand for, counting itself and every
+/// value inside, at every place it appears: `{"a": [1, 2]}` is 4.
+/// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] and every way into a
+/// `JsonObject` refuse more with a [FormatException]. Text cannot say one
+/// value twice, but a Dart value can hold one list or `JsonObject` at many
+/// places, and each level that holds the one below twice doubles what it
+/// stands for: sixty such levels, far inside [jsonObjectNestingLimit], stand
+/// for more values than `jsonEncode`, `==` or `hashCode` could ever walk.
+const jsonValueCountLimit = 1000000;
+
 /// [text] decoded as any JSON value, as `jsonDecode` decodes it, except that
 /// these kinds of text are a [FormatException] instead:
 ///
@@ -34,6 +44,8 @@ const jsonObjectNestingLimit = 512;
 /// - Objects and lists nested more than [jsonObjectNestingLimit] deep, which
 ///   would end the program with a `StackOverflowError` in the first thing
 ///   that walks them. Every way into a `JsonObject` refuses the same.
+/// - More than [jsonValueCountLimit] values in all, refused where the count
+///   passes it. Every way into a `JsonObject` refuses the same.
 ///
 /// A number written with a `.` or an exponent is a double, and is rounded to
 /// the nearest one as `jsonDecode` rounds it, the same on every platform:
@@ -147,15 +159,25 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
   var expectingKey = false;
   // The key just read, whose value comes next; null inside a list.
   String? valueOf;
+  var values = 0;
+  void countValueAt(int at) {
+    if (++values > jsonValueCountLimit) {
+      throw FormatException(
+          'more than $jsonValueCountLimit values in all', null, at);
+    }
+  }
+
   var i = 0;
   while (i < text.length) {
     switch (text.codeUnitAt(i)) {
       case _openBrace:
+        countValueAt(i);
         open.add(<String>{});
         expectingKey = true;
         valueOf = null;
         i++;
       case _openBracket:
+        countValueAt(i);
         open.add(null);
         expectingKey = false;
         valueOf = null;
@@ -183,17 +205,24 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
           }
           valueOf = key;
         } else {
+          countValueAt(i);
           valueOf = null;
         }
         expectingKey = false;
         i = end;
       // Outside a string, a digit or minus sign can only start a number.
       case final c when c == _minus || _isDigit(c):
+        countValueAt(i);
         final asString = valueOf != null && asStrings.contains(valueOf);
         final (:end, :isInteger) = _number(text, i, refuseUnsafe: !asString);
         if (asString && isInteger) quote.add((start: i, end: end));
         valueOf = null;
         i = end;
+      // Outside a string, a letter that starts a value starts one of these
+      // three; their other letters are passed over here, one at a time.
+      case _t || _f || _n:
+        countValueAt(i);
+        i++;
       default:
         i++;
     }
