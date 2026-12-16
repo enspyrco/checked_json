@@ -12,7 +12,8 @@
   one in code. `vouchedValue(name)` and `vouchedValueOrNull(name)` read a
   field by one and refuse at that name, an absent field included;
   `FieldPath.vouched(name)` builds the step. `WantedPhrase.integerFrom`,
-  `numberFrom` and `stringOfCodePoints` phrase a schema's bounds, either
+  `numberFrom`, `stringOfCodePoints` and `listOfItems` phrase a schema's
+  bounds, either
   optional, and `oneOf` its listed values, quoted. Nothing else makes
   `VouchedText` from data: `decode`, `of` and `parse` never do.
 

@@ -250,7 +250,7 @@ for (final (:key, value: spec) in schema.field('properties').fields()) {
 
 `vouchedValue(name)` refuses an absent field at its name. `WantedPhrase`
 builds a schema's bounds from numbers (`integerFrom`, `numberFrom`,
-`stringOfCodePoints`, each with either bound optional) and its listed
+`stringOfCodePoints`, `listOfItems`, each with either bound optional) and its listed
 values from `VouchedText` (`oneOf`), so a phrase still repeats nothing the
 sender wrote.
 

@@ -423,6 +423,13 @@ final class WantedPhrase {
             ? 'a string'
             : 'a string${_bounds(least, most, ' of')} code points';
 
+  /// `a list of 1 to 5 items`, `a list of at least 2 items`, and so on, as
+  /// JSON Schema's `minItems` and `maxItems` bound one.
+  WantedPhrase.listOfItems(int? least, int? most)
+      : text = least == null && most == null
+            ? 'a list'
+            : 'a list${_bounds(least, most, ' of')} items';
+
   /// `one of "fast", "full"`: values a schema the sender did not write lists, each
   /// written as a path writes a quoted name, so each is one line of
   /// printable ASCII.

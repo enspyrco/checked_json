@@ -111,6 +111,12 @@ void main() {
       expect(WantedPhrase.stringOfCodePoints(null, 5).text,
           'a string of at most 5 code points');
       expect(WantedPhrase.stringOfCodePoints(null, null).text, 'a string');
+      expect(WantedPhrase.listOfItems(1, 5).text, 'a list of 1 to 5 items');
+      expect(
+          WantedPhrase.listOfItems(2, null).text, 'a list of at least 2 items');
+      expect(WantedPhrase.listOfItems(null, 100).text,
+          'a list of at most 100 items');
+      expect(WantedPhrase.listOfItems(null, null).text, 'a list');
     });
 
     test('write each listed value quoted, on one line', () {
