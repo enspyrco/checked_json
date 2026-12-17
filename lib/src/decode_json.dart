@@ -25,12 +25,12 @@ const jsonValueCountLimit = 1000000;
 /// The most keys one object read from outside may name.
 /// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers], `JsonObject.parse`
 /// and `JsonValue.parse` refuse more with a [FormatException]. Dart's string
-/// hash is the same in every run, so a sender can choose keys that all land
-/// in one slot of a map, and each key then costs as much as all the keys
-/// before it. Held to this many, keys that share only their slot cost a few
-/// times ordinary ones; keys built to share their whole hash and a long
-/// beginning can cost up to about half this many times as much per byte.
-/// An object built with `JsonObject.of` or `MutableJsonObject` is not held
+/// hash is the same in every run, and it reads a string one code unit at a
+/// time, so in a fraction of a second a sender can build hundreds of keys
+/// with one identical hash, after any beginning they like. Each such key
+/// costs as much as all the keys before it. Held to this many, the worst
+/// object costs a few times an ordinary one, since comparing keys is much
+/// faster than parsing them. An object built with `JsonObject.of` or `MutableJsonObject` is not held
 /// to it, and neither is `JsonObject.merge` or `withFields`: a caller who
 /// merges objects read from outside makes one map of keys senders chose.
 const jsonObjectKeyCountLimit = 512;
@@ -106,7 +106,7 @@ Object? decodeCheckedJson(
   // recursion and would run out of stack before any later check, and any
   // jsonDecode costs as much as the keys of each object times each other
   // when a sender has chosen keys whose hashes collide.
-  _refuseDeepNestingWideObjectsAndTooManyValues(text);
+  refuseDeepNestingWideObjectsAndTooManyValues(text);
   final value = _decodeQuietly(text);
   final (:quote, :replaced) = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
@@ -156,12 +156,20 @@ Object? _decodeQuietly(String text) {
 }
 
 /// Throws a [FormatException] where [text] opens an object or list more than
-/// [jsonObjectNestingLimit] deep, names a key past [jsonObjectKeyCountLimit]
-/// in one object, or has its value count pass [jsonValueCountLimit]. It
-/// reads the text one character at a time without recursing or hashing, so
-/// any text, JSON or not, is safe to give it; brackets inside a string are
-/// not nesting.
-void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
+/// [jsonObjectNestingLimit] deep, names a key past [keyCountLimit] in one
+/// object, or has its value count pass [jsonValueCountLimit]. It reads the
+/// text one character at a time without recursing or hashing, so any text,
+/// JSON or not, is safe to give it; brackets inside a string are not
+/// nesting.
+///
+/// Every decode here runs it first. For text that goes to `jsonDecode`
+/// itself, run it before: `jsonDecode` builds a map of each object's keys,
+/// and a sender can choose keys that make that map cost as much as the keys
+/// times each other.
+void refuseDeepNestingWideObjectsAndTooManyValues(
+  String text, {
+  int keyCountLimit = jsonObjectKeyCountLimit,
+}) {
   // One entry per open object or list: the keys an object has named so far,
   // or null for a list.
   final open = <int?>[];
@@ -181,9 +189,9 @@ void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
       case _quote:
         if (expectingKey && open.isNotEmpty && open.last != null) {
           final keys = open.last! + 1;
-          if (keys > jsonObjectKeyCountLimit) {
+          if (keys > keyCountLimit) {
             throw FormatException(
-              'an object of more than $jsonObjectKeyCountLimit keys',
+              'an object of more than $keyCountLimit keys',
               null,
               i,
             );

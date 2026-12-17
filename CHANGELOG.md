@@ -16,10 +16,15 @@
   in `jsonDecode` and once in the object's own map. A key named twice is found
   by sorting each object's keys when it closes, so it is refused once that
   object has closed, and a refusal inside it can come first. Objects of 512
-  keys that share their slot now cost about 2.6 times as much as ordinary
-  keys to decode, and ordinary ones decode about twice as fast as in 0.7.5.
-  Keys built to share their whole hash and a long beginning can still cost
-  up to about 256 times as much per byte.
+  keys with one identical hash, which take a fraction of a second to build,
+  now cost at most about 5 times as much as ordinary keys to decode, with
+  any length of shared beginning up to 100,000 characters. Ordinary objects
+  decode about twice as fast as in 0.7.5.
+- **`refuseDeepNestingWideObjectsAndTooManyValues(text, {keyCountLimit})`**
+  is that pass on its own, for text a caller gives `jsonDecode` directly.
+  It throws a `FormatException` at the first object nested too deep, key
+  past the caller's limit (512 by default) or value past the value
+  limit.
 
 ## 0.7.5
 

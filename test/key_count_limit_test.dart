@@ -133,4 +133,37 @@ void main() {
       });
     }
   });
+
+  group('refuseDeepNestingWideObjectsAndTooManyValues on its own', () {
+    test('takes the default limit, and refuses one key more', () {
+      refuseDeepNestingWideObjectsAndTooManyValues(objectOf(limit));
+      final text = objectOf(limit + 1);
+      expect(() => refuseDeepNestingWideObjectsAndTooManyValues(text),
+          refusedByDecodeAt(text.indexOf('"k$limit"')));
+    });
+
+    test("holds to the caller's limit", () {
+      refuseDeepNestingWideObjectsAndTooManyValues(objectOf(3),
+          keyCountLimit: 3);
+      final text = objectOf(4);
+      expect(
+          () => refuseDeepNestingWideObjectsAndTooManyValues(text,
+              keyCountLimit: 3),
+          throwsA(isA<FormatException>()
+              .having(
+                  (e) => e.message, 'message', 'an object of more than 3 keys')
+              .having((e) => e.offset, 'offset', text.indexOf('"k3"'))));
+    });
+
+    test('refuses nesting and values past their limits', () {
+      expect(
+          () => refuseDeepNestingWideObjectsAndTooManyValues(
+              '[' * (jsonObjectNestingLimit + 1)),
+          throwsFormatException);
+      expect(
+          () => refuseDeepNestingWideObjectsAndTooManyValues(
+              '[${List.filled(jsonValueCountLimit, '0').join(',')}]'),
+          throwsFormatException);
+    });
+  });
 }
