@@ -178,6 +178,28 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
         _ => throw const FormatException('not a JSON object'),
       };
 
+  /// [text] decoded as [JsonObject.decode] decodes it, except that a lone
+  /// surrogate or a noncharacter in a string, key or value, written plainly
+  /// or as a `\u` escape, is replaced by U+FFFD rather than refusing the
+  /// whole text. Everything else [JsonObject.decode] refuses is still
+  /// refused, and so are two keys of one object that are the same once
+  /// replaced.
+  ///
+  /// For text that records something that already happened (a message a
+  /// platform delivered, a program's output, a response), which must be
+  /// kept even with a character no JSON object can hold. Text the code is
+  /// asked to act on or pass on goes through [JsonObject.decode], which
+  /// refuses it.
+  factory JsonObject.decodeReplacingNonInterchangeCharacters(
+    String text, {
+    Set<String> integerFieldsAsStrings = const {},
+  }) =>
+      switch (
+          decodeCheckedJson(text, integerFieldsAsStrings, replacing: true)) {
+        final Map<String, Object?> m => _wrapDecodedObject(m),
+        _ => throw const FormatException('not a JSON object'),
+      };
+
   /// [value] as a JSON object, or null when it is anything else. For a
   /// value that is already decoded: one element of a decoded list, or a
   /// message whose kind is not known until it is looked at.

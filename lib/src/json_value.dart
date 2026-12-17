@@ -27,6 +27,19 @@ sealed class JsonValue {
         const [],
       );
 
+  /// [text] decoded as [JsonValue.decode] decodes it, replacing each lone
+  /// surrogate and noncharacter by U+FFFD as
+  /// [JsonObject.decodeReplacingNonInterchangeCharacters] does.
+  factory JsonValue.decodeReplacingNonInterchangeCharacters(
+    String text, {
+    Set<String> integerFieldsAsStrings = const {},
+  }) =>
+      _valueAt(
+        _wrapDecoded(
+            decodeCheckedJson(text, integerFieldsAsStrings, replacing: true)),
+        const [],
+      );
+
   /// [value], already decoded, as a JSON value: a [JsonValue] is itself,
   /// and a map or list is copied as [JsonObject.parse] copies one, so a
   /// refusal from the copy names a field by position (`{1}[0]`), never by
