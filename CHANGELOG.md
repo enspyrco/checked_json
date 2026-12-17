@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.6
+
+- **An object read from outside names at most `jsonObjectKeyCountLimit`
+  (512) keys.** Dart's string hash is the same in every run, so a sender
+  can choose keys whose hashes collide, and then each key costs as much as
+  all the keys before it: in 0.7.5, 16,000 such keys took `JsonObject.decode`
+  9.2 s, against 72 ms for ordinary keys. `decode`, `JsonObject.parse` and
+  `JsonValue.parse` now refuse an object of more keys; `JsonObject.of`,
+  `MutableJsonObject`, `merge` and `withFields` are not held to it.
+- The key count and the value count (`jsonValueCountLimit`) are checked in
+  the pass that already checked nesting, before `jsonDecode` builds any map.
+  Text past either limit is refused for it even when it is not JSON.
+- A plain `decode` hashes each key twice rather than about seven times: once
+  in `jsonDecode` and once in the object's own map. A key named twice is found
+  by sorting each object's keys when it closes, so it is refused once that
+  object has closed, and a refusal inside it can come first. Objects of 512
+  keys with one identical hash, which take a fraction of a second to build,
+  now cost at most about 5 times as much as ordinary keys to decode, with
+  any length of shared beginning up to 100,000 characters. Ordinary objects
+  decode about twice as fast as in 0.7.5.
+- **`refuseDeepNestingWideObjectsAndTooManyValues(text, {keyCountLimit})`**
+  is that pass on its own, for text a caller gives `jsonDecode` directly.
+  It throws a `FormatException` at the first object nested too deep, key
+  past the caller's limit (512 by default) or value past the value
+  limit.
+
 ## 0.7.5
 
 - **`JsonObject.decodeReplacingNonInterchangeCharacters(text)`**, and the

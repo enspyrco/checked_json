@@ -406,6 +406,21 @@ you're meant to catch, not a programming bug. Code that already catches
   can hold one list or `JsonObject` at many places: sixty levels that each
   hold the one below twice stand for 2^60 values, which no copy,
   `jsonEncode`, `==` or `hashCode` would finish.
+- **An object from outside stops at 512 keys.** `decode`, `parse` and
+  `JsonValue.parse` refuse an object of more than `jsonObjectKeyCountLimit`
+  keys: `decode` at the first key past it, before `jsonDecode` runs (`an
+  object of more than 512 keys`), the others with a `JsonFieldException` at
+  the object's path (`an object of at most 512 keys`). Dart's string hash
+  is the same in every run and reads a string one code unit at a time, so
+  a sender can build hundreds of keys with one identical hash in a fraction
+  of a second, and each then costs as much as all the keys before it. Held
+  to 512, the worst object costs a few times an ordinary one, however long
+  its keys. For text you give `jsonDecode` yourself, run
+  `refuseDeepNestingWideObjectsAndTooManyValues(text)` first: it builds no
+  map, and takes your own `keyCountLimit`. `JsonObject.of` and
+  `MutableJsonObject` take any number of keys, since our own code chose
+  them, and so do `merge` and `withFields`: merging objects read from
+  outside makes one map of keys their senders chose.
 
 ## Licence
 

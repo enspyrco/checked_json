@@ -22,6 +22,19 @@ const jsonObjectNestingLimit = 512;
 /// for more values than `jsonEncode`, `==` or `hashCode` could ever walk.
 const jsonValueCountLimit = 1000000;
 
+/// The most keys one object read from outside may name.
+/// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers], `JsonObject.parse`
+/// and `JsonValue.parse` refuse more with a [FormatException]. Dart's string
+/// hash is the same in every run, and it reads a string one code unit at a
+/// time, so in a fraction of a second a sender can build hundreds of keys
+/// with one identical hash, after any beginning they like. Each such key
+/// costs as much as all the keys before it. Held to this many, the worst
+/// object costs a few times an ordinary one, since comparing keys is much
+/// faster than parsing them. An object built with `JsonObject.of` or `MutableJsonObject` is not held
+/// to it, and neither is `JsonObject.merge` or `withFields`: a caller who
+/// merges objects read from outside makes one map of keys senders chose.
+const jsonObjectKeyCountLimit = 512;
+
 /// [text] decoded as any JSON value, as `jsonDecode` decodes it, except that
 /// these kinds of text are a [FormatException] instead:
 ///
@@ -46,6 +59,9 @@ const jsonValueCountLimit = 1000000;
 ///   that walks them. Every way into a `JsonObject` refuses the same.
 /// - More than [jsonValueCountLimit] values in all, refused where the count
 ///   passes it. Every way into a `JsonObject` refuses the same.
+/// - An object naming more than [jsonObjectKeyCountLimit] keys, refused at
+///   the first key past it. `JsonObject.parse` and `JsonValue.parse` refuse
+///   the same.
 ///
 /// A number written with a `.` or an exponent is a double, and is rounded to
 /// the nearest one as `jsonDecode` rounds it, the same on every platform:
@@ -86,9 +102,11 @@ Object? decodeCheckedJson(
   Set<String> integerFieldsAsStrings, {
   required bool replacing,
 }) {
-  // Before jsonDecode, since a web build's jsonDecode walks nested lists by
-  // recursion and would run out of stack before any later check.
-  _refuseDeepNesting(text);
+  // Before jsonDecode: a web build's jsonDecode walks nested lists by
+  // recursion and would run out of stack before any later check, and any
+  // jsonDecode costs as much as the keys of each object times each other
+  // when a sender has chosen keys whose hashes collide.
+  refuseDeepNestingWideObjectsAndTooManyValues(text);
   final value = _decodeQuietly(text);
   final (:quote, :replaced) = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
@@ -138,43 +156,103 @@ Object? _decodeQuietly(String text) {
 }
 
 /// Throws a [FormatException] where [text] opens an object or list more than
-/// [jsonObjectNestingLimit] deep. It reads the text one character at a time
-/// without recursing, so any text, JSON or not, is safe to give it; brackets
-/// inside a string are not nesting.
-void _refuseDeepNesting(String text) {
-  var depth = 0;
-  var inString = false;
-  for (var i = 0; i < text.length; i++) {
+/// [jsonObjectNestingLimit] deep, names a key past [keyCountLimit] in one
+/// object, or has its value count pass [jsonValueCountLimit]. It reads the
+/// text one character at a time without recursing or hashing, so any text,
+/// JSON or not, is safe to give it; brackets inside a string are not
+/// nesting.
+///
+/// Every decode here runs it first. For text that goes to `jsonDecode`
+/// itself, run it before: `jsonDecode` builds a map of each object's keys,
+/// and a sender can choose keys that make that map cost as much as the keys
+/// times each other.
+void refuseDeepNestingWideObjectsAndTooManyValues(
+  String text, {
+  int keyCountLimit = jsonObjectKeyCountLimit,
+}) {
+  // One entry per open object or list: the keys an object has named so far,
+  // or null for a list.
+  final open = <int?>[];
+  var expectingKey = false;
+  var values = 0;
+  void countValueAt(int at) {
+    if (++values > jsonValueCountLimit) {
+      throw FormatException(
+          'more than $jsonValueCountLimit values in all', null, at);
+    }
+  }
+
+  var i = 0;
+  while (i < text.length) {
     final c = text.codeUnitAt(i);
-    if (inString) {
-      if (c == _backslash) {
+    switch (c) {
+      case _quote:
+        if (expectingKey && open.isNotEmpty && open.last != null) {
+          final keys = open.last! + 1;
+          if (keys > keyCountLimit) {
+            throw FormatException(
+              'an object of more than $keyCountLimit keys',
+              null,
+              i,
+            );
+          }
+          open.last = keys;
+        } else {
+          countValueAt(i);
+        }
+        expectingKey = false;
         i++;
-      } else if (c == _quote) {
-        inString = false;
-      }
-    } else if (c == _quote) {
-      inString = true;
-    } else if (c == _openBrace || c == _openBracket) {
-      if (++depth > jsonObjectNestingLimit) {
-        throw FormatException(
-          'objects and lists nested more than $jsonObjectNestingLimit deep',
-          null,
-          i,
-        );
-      }
-    } else if (c == _closeBrace || c == _closeBracket) {
-      depth--;
+        while (i < text.length && text.codeUnitAt(i) != _quote) {
+          i += text.codeUnitAt(i) == _backslash ? 2 : 1;
+        }
+        i++;
+      case _openBrace || _openBracket:
+        countValueAt(i);
+        if (open.length == jsonObjectNestingLimit) {
+          throw FormatException(
+            'objects and lists nested more than $jsonObjectNestingLimit deep',
+            null,
+            i,
+          );
+        }
+        open.add(c == _openBrace ? 0 : null);
+        expectingKey = c == _openBrace;
+        i++;
+      case _closeBrace || _closeBracket:
+        if (open.isNotEmpty) open.removeLast();
+        expectingKey = false;
+        i++;
+      case _comma:
+        expectingKey = open.isNotEmpty && open.last != null;
+        i++;
+      // Outside a string, a digit or minus sign can only start a number,
+      // whose characters are passed over here so its digits count once.
+      case _ when c == _minus || _isDigit(c):
+        countValueAt(i);
+        while (i < text.length &&
+            switch (text.codeUnitAt(i)) {
+              _dot || _e || _capitalE || _plus || _minus => true,
+              final d => _isDigit(d),
+            }) {
+          i++;
+        }
+      // Outside a string, a letter that starts a value starts one of these
+      // three; their other letters are passed over here, one at a time.
+      case _t || _f || _n:
+        countValueAt(i);
+        i++;
+      default:
+        i++;
     }
   }
 }
 
 /// Throws a [FormatException] at the first string of [text] that is not
-/// [isInterchangeText], the first key an object of [text] names a second
-/// time, the first integer past 2^53 - 1 in size that is not the
-/// value of a field named in [asStrings], or the first number [_number]
-/// refuses for its double. [text] is JSON that `jsonDecode`
-/// has already accepted, so this walks its structure without checking its
-/// syntax again.
+/// [isInterchangeText], the first integer past 2^53 - 1 in size that is not
+/// the value of a field named in [asStrings], the first number [_number]
+/// refuses for its double, or, once an object of [text] closes, the first
+/// key it names a second time. [text] is JSON that `jsonDecode` has already
+/// accepted, so this walks its structure without checking its syntax again.
 ///
 /// When [replacing], a string that is not [isInterchangeText] is not
 /// refused: a key is compared with the others once its characters are
@@ -192,37 +270,29 @@ void _refuseDeepNesting(String text) {
   final quote = <({int start, int end})>[];
   var replaced = false;
   // One entry per open object or list: the keys an object has named so far,
-  // each as compared (replaced, when replacing) to as written, or null for a
-  // list.
-  final open = <Map<String, String>?>[];
+  // or null for a list. Kept in a list and sorted when the object closes,
+  // not in a map, since a map of keys whose hashes the sender chose to
+  // collide costs as much as the keys times each other.
+  final open = <List<({String compared, String written, int at})>?>[];
   var expectingKey = false;
   // The key just read, whose value comes next; null inside a list.
   String? valueOf;
-  var values = 0;
-  void countValueAt(int at) {
-    if (++values > jsonValueCountLimit) {
-      throw FormatException(
-          'more than $jsonValueCountLimit values in all', null, at);
-    }
-  }
 
   var i = 0;
   while (i < text.length) {
     switch (text.codeUnitAt(i)) {
       case _openBrace:
-        countValueAt(i);
-        open.add(<String, String>{});
+        open.add([]);
         expectingKey = true;
         valueOf = null;
         i++;
       case _openBracket:
-        countValueAt(i);
         open.add(null);
         expectingKey = false;
         valueOf = null;
         i++;
       case _closeBrace || _closeBracket:
-        open.removeLast();
+        if (open.removeLast() case final keys?) _refuseKeyNamedTwice(keys);
         expectingKey = false;
         i++;
       case _comma:
@@ -244,45 +314,59 @@ void _refuseDeepNesting(String text) {
           replaced = true;
         }
         if (expectingKey) {
-          final keys = open.last!;
-          if (keys[key] case final earlierWritten?) {
-            // The same once replaced but written differently: the clash is
-            // the replacement's, not the sender's.
-            throw FormatException(
-              earlierWritten == written
-                  ? 'a key named twice in one object'
-                  : 'a key named twice in one object once its lone '
-                      'surrogates and noncharacters are replaced',
-              null,
-              i,
-            );
-          }
-          keys[key] = written;
+          open.last!.add((compared: key, written: written, at: i));
           valueOf = key;
         } else {
-          countValueAt(i);
           valueOf = null;
         }
         expectingKey = false;
         i = end;
       // Outside a string, a digit or minus sign can only start a number.
       case final c when c == _minus || _isDigit(c):
-        countValueAt(i);
         final asString = valueOf != null && asStrings.contains(valueOf);
         final (:end, :isInteger) = _number(text, i, refuseUnsafe: !asString);
         if (asString && isInteger) quote.add((start: i, end: end));
         valueOf = null;
         i = end;
-      // Outside a string, a letter that starts a value starts one of these
-      // three; their other letters are passed over here, one at a time.
-      case _t || _f || _n:
-        countValueAt(i);
-        i++;
       default:
         i++;
     }
   }
   return (quote: quote, replaced: replaced);
+}
+
+/// Throws a [FormatException] at the first key of [keys], one object's keys
+/// in the order written, that names an earlier one a second time. Each key
+/// is as compared with the others (replaced, when replacing), as written,
+/// and where in the text it starts.
+void _refuseKeyNamedTwice(
+    List<({String compared, String written, int at})> keys) {
+  if (keys.length < 2) return;
+  // By key, then by place, so a key named twice is next to its first naming.
+  keys.sort((a, b) => switch (a.compared.compareTo(b.compared)) {
+        0 => a.at.compareTo(b.at),
+        final byKey => byKey,
+      });
+  ({String compared, String written, int at})? first;
+  ({String compared, String written, int at})? second;
+  for (var k = 1; k < keys.length; k++) {
+    final (earlier, later) = (keys[k - 1], keys[k]);
+    if (earlier.compared == later.compared &&
+        (second == null || later.at < second.at)) {
+      (first, second) = (earlier, later);
+    }
+  }
+  if (second == null) return;
+  throw FormatException(
+    // The same once replaced but written differently: the clash is the
+    // replacement's, not the sender's.
+    first!.written == second.written
+        ? 'a key named twice in one object'
+        : 'a key named twice in one object once its lone '
+            'surrogates and noncharacters are replaced',
+    null,
+    second.at,
+  );
 }
 
 /// The index just past the number starting at [start] in [text], and whether
