@@ -669,19 +669,28 @@ Map<String, Object?> _frozenFields(
   int above = 1,
   _ValueCount? count,
 }) {
+  // The sender chose these keys, so they may have been chosen to collide.
+  if (by == _FieldsNamedBy.position &&
+      fields.length > jsonObjectKeyCountLimit) {
+    throw JsonFieldException._at(
+        at, 'an object of at most $jsonObjectKeyCountLimit keys');
+  }
   // A copy that starts here counts the object being made as its first value.
   final counted = count ?? (_ValueCount()..add(1, at));
   // Walked in the order the copy holds them, so a position and the place a
   // count passes its limit depend on the fields, not the order they came in.
-  final names = [for (final key in fields.keys) _stringKey(key, at)]..sort();
-  final copy = <String, Object?>{};
-  for (final (i, name) in names.indexed) {
-    final value = fields[name];
-    final field = [...at, by.step(name, i)];
-    copy[_interchangeName(name, field)] =
-        _frozen(value, field, above, by, counted);
-  }
-  return Map.unmodifiable(copy);
+  final sorted = [
+    for (final MapEntry(:key, :value) in fields.entries)
+      (_stringKey(key, at), value),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  return _heldInKeyOrder([
+    for (final (i, (name, value)) in sorted.indexed)
+      if ([...at, by.step(name, i)] case final field)
+        (
+          _interchangeName(name, field),
+          _frozen(value, field, above, by, counted)
+        ),
+  ]);
 }
 
 /// [name], the key of the field at [field], refused unless it is
@@ -762,10 +771,11 @@ JsonFieldException _tooMany(List<_Step> at) =>
 /// [jsonObjectNestingLimit], so this recursion is bounded, and any number
 /// too large for a double or one [canonicalNumber] has no form for, so
 /// every number here is finite and has one.
-JsonObject _wrapDecodedObject(Map<String, Object?> m) {
-  m.updateAll((_, v) => _wrapDecoded(v));
-  return JsonObject._frozen(m);
-}
+JsonObject _wrapDecodedObject(Map<String, Object?> m) =>
+    JsonObject._frozen(_heldInKeyOrder([
+      for (final MapEntry(:key, :value) in m.entries)
+        (key, _wrapDecoded(value)),
+    ]));
 
 Object? _wrapDecoded(Object? v) {
   switch (v) {
@@ -791,12 +801,23 @@ Map<String, Object?> _sortedByKey(Map<String, Object?> fields) {
   final keys = fields.keys.toList();
   for (var i = 1; i < keys.length; i++) {
     if (keys[i - 1].compareTo(keys[i]) > 0) {
-      keys.sort();
-      return Map.unmodifiable({for (final k in keys) k: fields[k]});
+      return _heldInKeyOrder([
+        for (final MapEntry(:key, :value) in fields.entries) (key, value),
+      ]);
     }
   }
   return fields;
 }
+
+/// [fields], whose keys are all different, held in a map no one else holds,
+/// with its keys sorted, behind a view that refuses changes. Each key is
+/// hashed once: a sender may have chosen keys whose hashes collide, and
+/// then each hashing costs as much as all the keys before it.
+Map<String, Object?> _heldInKeyOrder(List<(String, Object?)> fields) =>
+    UnmodifiableMapView({
+      for (final (key, value) in fields..sort((a, b) => a.$1.compareTo(b.$1)))
+        key: value,
+    });
 
 /// Whether [a] and [b] are the same JSON value: objects by their fields in
 /// any order, lists element by element, anything else by `==`.
