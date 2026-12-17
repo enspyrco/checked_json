@@ -413,10 +413,12 @@ you're meant to catch, not a programming bug. Code that already catches
   the object's path (`an object of at most 512 keys`). Dart's string hash
   is the same in every run, so a sender can choose keys that all land in
   one slot of a map, and each then costs as much as all the keys before it.
-  Held to 512, an object of such keys costs a few times an ordinary one.
-  `JsonObject.of` and
+  Held to 512, keys that share only their slot cost a few times ordinary
+  ones; keys built to share their whole hash and a long beginning can cost
+  up to about 256 times as much per byte. `JsonObject.of` and
   `MutableJsonObject` take any number of keys, since our own code chose
-  them.
+  them, and so do `merge` and `withFields`: merging objects read from
+  outside makes one map of keys their senders chose.
 
 ## Licence
 

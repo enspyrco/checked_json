@@ -27,9 +27,12 @@ const jsonValueCountLimit = 1000000;
 /// and `JsonValue.parse` refuse more with a [FormatException]. Dart's string
 /// hash is the same in every run, so a sender can choose keys that all land
 /// in one slot of a map, and each key then costs as much as all the keys
-/// before it; held to this many, a map of them costs at most this many
-/// times an ordinary one. An object our own code builds (`JsonObject.of`,
-/// `MutableJsonObject`) chose its own keys and is not held to it.
+/// before it. Held to this many, keys that share only their slot cost a few
+/// times ordinary ones; keys built to share their whole hash and a long
+/// beginning can cost up to about half this many times as much per byte.
+/// An object built with `JsonObject.of` or `MutableJsonObject` is not held
+/// to it, and neither is `JsonObject.merge` or `withFields`: a caller who
+/// merges objects read from outside makes one map of keys senders chose.
 const jsonObjectKeyCountLimit = 512;
 
 /// [text] decoded as any JSON value, as `jsonDecode` decodes it, except that
@@ -262,7 +265,7 @@ void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
   // or null for a list. Kept in a list and sorted when the object closes,
   // not in a map, since a map of keys whose hashes the sender chose to
   // collide costs as much as the keys times each other.
-  final open = <List<_Key>?>[];
+  final open = <List<({String compared, String written, int at})>?>[];
   var expectingKey = false;
   // The key just read, whose value comes next; null inside a list.
   String? valueOf;
@@ -271,7 +274,7 @@ void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
   while (i < text.length) {
     switch (text.codeUnitAt(i)) {
       case _openBrace:
-        open.add(<_Key>[]);
+        open.add([]);
         expectingKey = true;
         valueOf = null;
         i++;
@@ -317,8 +320,6 @@ void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
         if (asString && isInteger) quote.add((start: i, end: end));
         valueOf = null;
         i = end;
-      // Outside a string, a letter that starts a value starts one of these
-      // three; their other letters are passed over here, one at a time.
       default:
         i++;
     }
@@ -326,21 +327,20 @@ void _refuseDeepNestingWideObjectsAndTooManyValues(String text) {
   return (quote: quote, replaced: replaced);
 }
 
-/// A key of an object: as compared with the object's other keys (replaced,
-/// when replacing), as written, and where in the text it starts.
-typedef _Key = ({String compared, String written, int at});
-
 /// Throws a [FormatException] at the first key of [keys], one object's keys
-/// in the order written, that names an earlier one a second time.
-void _refuseKeyNamedTwice(List<_Key> keys) {
+/// in the order written, that names an earlier one a second time. Each key
+/// is as compared with the others (replaced, when replacing), as written,
+/// and where in the text it starts.
+void _refuseKeyNamedTwice(
+    List<({String compared, String written, int at})> keys) {
   if (keys.length < 2) return;
   // By key, then by place, so a key named twice is next to its first naming.
   keys.sort((a, b) => switch (a.compared.compareTo(b.compared)) {
         0 => a.at.compareTo(b.at),
         final byKey => byKey,
       });
-  _Key? first;
-  _Key? second;
+  ({String compared, String written, int at})? first;
+  ({String compared, String written, int at})? second;
   for (var k = 1; k < keys.length; k++) {
     final (earlier, later) = (keys[k - 1], keys[k]);
     if (earlier.compared == later.compared &&

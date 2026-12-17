@@ -154,15 +154,19 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// One object with the fields of each of [parts], in order: a later part's
   /// field takes the place of an earlier one's.
   ///
+  /// It is not held to [jsonObjectKeyCountLimit], so merging many objects
+  /// read from outside makes one map of keys their senders chose.
+  ///
   /// It starts a new read, as [withFields] does.
   factory JsonObject.merge(Iterable<JsonObject> parts) => JsonObject._frozen(
       Map.unmodifiable({for (final p in parts) ...p._fields}));
 
   /// [text] decoded as a JSON object. A [FormatException] when it is not
   /// JSON, is JSON of another kind (a list, a string, a number, null), names
-  /// a key twice in one object, has an integer past 2^53 - 1, or a number
-  /// too large for a double or written as a fraction a double reads as
-  /// whole; see
+  /// a key twice in one object, has an object of more than
+  /// [jsonObjectKeyCountLimit] keys, has an integer past 2^53 - 1, or a
+  /// number too large for a double or written as a fraction a double reads
+  /// as whole; see
   /// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers], which also says how
   /// a field named in [integerFieldsAsStrings] is read: an integer there,
   /// such as a 64-bit id, comes back as a string of its digits.
@@ -206,7 +210,8 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   ///
   /// A map is copied as [JsonObject.of] copies one, since whoever passed it
   /// may still hold it; a [JsonObject] is itself. Its keys are taken to be
-  /// the sender's, so a refusal from the copy names a field by its position
+  /// the sender's, so a map inside it of more than [jsonObjectKeyCountLimit]
+  /// keys is refused, and a refusal from the copy names a field by its position
   /// among the keys sorted, as [decodedFields] counts (`{1}[0]`), never by
   /// its key. A later read that names a key in code is
   /// refused by that name.

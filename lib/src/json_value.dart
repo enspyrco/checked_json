@@ -13,8 +13,9 @@ sealed class JsonValue {
   /// [text] decoded as a JSON value of any kind, refusing what
   /// [JsonObject.decode] refuses (a key named twice, an integer past 2^53 -
   /// 1, a number too large for a double or written as a fraction a double
-  /// reads as whole, nesting past
-  /// [jsonObjectNestingLimit]) but accepting any kind of value.
+  /// reads as whole, nesting past [jsonObjectNestingLimit], an object of
+  /// more than [jsonObjectKeyCountLimit] keys) but accepting any kind of
+  /// value.
   factory JsonValue.decode(
     String text, {
     Set<String> integerFieldsAsStrings = const {},

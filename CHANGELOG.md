@@ -7,8 +7,8 @@
   can choose keys whose hashes collide, and then each key costs as much as
   all the keys before it: in 0.7.5, 16,000 such keys took `JsonObject.decode`
   9.2 s, against 72 ms for ordinary keys. `decode`, `JsonObject.parse` and
-  `JsonValue.parse` now refuse an object of more keys; `JsonObject.of` and
-  `MutableJsonObject`, whose keys our own code chose, are not held to it.
+  `JsonValue.parse` now refuse an object of more keys; `JsonObject.of`,
+  `MutableJsonObject`, `merge` and `withFields` are not held to it.
 - The key count and the value count (`jsonValueCountLimit`) are checked in
   the pass that already checked nesting, before `jsonDecode` builds any map.
   Text past either limit is refused for it even when it is not JSON.
@@ -16,8 +16,10 @@
   in `jsonDecode` and once in the object's own map. A key named twice is found
   by sorting each object's keys when it closes, so it is refused once that
   object has closed, and a refusal inside it can come first. Objects of 512
-  colliding keys now cost about 2.6 times as much as ordinary keys to
-  decode, and ordinary ones decode about twice as fast as in 0.7.5.
+  keys that share their slot now cost about 2.6 times as much as ordinary
+  keys to decode, and ordinary ones decode about twice as fast as in 0.7.5.
+  Keys built to share their whole hash and a long beginning can still cost
+  up to about 256 times as much per byte.
 
 ## 0.7.5
 
