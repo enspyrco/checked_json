@@ -89,6 +89,18 @@ void main() {
           refusedAsCreated(10));
     });
 
+    test('are refused, a written U+FFFD after a bad character', () {
+      expect(() => decode('{"a${backslash}uffff": 1, "a$fffd": 2}'),
+          refusedAsCreated(15));
+    });
+
+    test('written the same twice, are a plain duplicate', () {
+      expect(
+          () => decode('{"a${backslash}uffff": 1, "a${backslash}uffff": 2}'),
+          throwsA(isA<FormatException>().having(
+              (e) => e.message, 'message', 'a key named twice in one object')));
+    });
+
     test('in different objects are not', () {
       final o = decode('{"x": {"a${backslash}ufdd0": 1}, '
           '"y": {"a${backslash}ufdef": 2}}');

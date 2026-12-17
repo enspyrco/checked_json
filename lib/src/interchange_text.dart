@@ -19,9 +19,10 @@ bool isInterchangeText(String s) => _nextRefused(s, 0) == null;
 ///
 /// For text that records something already done (a program's output, a
 /// file that was read, a response that came back), which must be kept even
-/// where it cannot be stored as it is. Nothing in checked_json calls it:
-/// every door still refuses such text, so replacing is always the caller's
-/// choice.
+/// where it cannot be stored as it is. Of checked_json's doors, only the
+/// `decodeReplacingNonInterchangeCharacters` ones call it; every other door
+/// refuses such text, so replacing is always the caller's choice, made by
+/// name.
 String replaceNonInterchangeCharacters(String text) {
   var refused = _nextRefused(text, 0);
   if (refused == null) return text;

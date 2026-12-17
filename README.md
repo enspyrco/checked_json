@@ -357,7 +357,8 @@ you're meant to catch, not a programming bug. Code that already catches
   text that records something already done (a program's output, a file
   that was read), which must be kept anyway,
   `replaceNonInterchangeCharacters(s)` puts U+FFFD in place of each such
-  character; no door does that for you. Received JSON of that kind, where
+  character; no door but the one below does that for you. Received JSON of
+  that kind, where
   the character may be written as an escape the replacement cannot see,
   goes through `JsonObject.decodeReplacingNonInterchangeCharacters(text)`,
   which replaces after escapes are read and refuses all else `decode` does.

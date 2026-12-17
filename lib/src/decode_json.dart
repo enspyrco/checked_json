@@ -180,8 +180,9 @@ void _refuseDeepNesting(String text) {
 /// refused: a key is compared with the others once its characters are
 /// replaced, and [replaced] says whether any string needs replacing.
 ///
-/// Returns where in [text] each integer that is the value of a field named
-/// in [asStrings] is written, in order.
+/// Returns, as [quote], where in [text] each integer that is the value of
+/// a field named in [asStrings] is written, in order, and as [replaced]
+/// whether any string needs replacing.
 ({List<({int start, int end})> quote, bool replaced})
     _refuseDuplicateKeysAndUnsafeIntegers(
   String text,
@@ -191,8 +192,9 @@ void _refuseDeepNesting(String text) {
   final quote = <({int start, int end})>[];
   var replaced = false;
   // One entry per open object or list: the keys an object has named so far,
-  // or null for a list.
-  final open = <Set<String>?>[];
+  // each as compared (replaced, when replacing) to as written, or null for a
+  // list.
+  final open = <Map<String, String>?>[];
   var expectingKey = false;
   // The key just read, whose value comes next; null inside a list.
   String? valueOf;
@@ -209,7 +211,7 @@ void _refuseDeepNesting(String text) {
     switch (text.codeUnitAt(i)) {
       case _openBrace:
         countValueAt(i);
-        open.add(<String>{});
+        open.add(<String, String>{});
         expectingKey = true;
         valueOf = null;
         i++;
@@ -242,9 +244,12 @@ void _refuseDeepNesting(String text) {
           replaced = true;
         }
         if (expectingKey) {
-          if (!open.last!.add(key)) {
+          final keys = open.last!;
+          if (keys[key] case final earlierWritten?) {
+            // The same once replaced but written differently: the clash is
+            // the replacement's, not the sender's.
             throw FormatException(
-              key == written
+              earlierWritten == written
                   ? 'a key named twice in one object'
                   : 'a key named twice in one object once its lone '
                       'surrogates and noncharacters are replaced',
@@ -252,6 +257,7 @@ void _refuseDeepNesting(String text) {
               i,
             );
           }
+          keys[key] = written;
           valueOf = key;
         } else {
           countValueAt(i);
