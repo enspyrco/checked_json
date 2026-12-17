@@ -353,7 +353,11 @@ you're meant to catch, not a programming bug. Code that already catches
   with no second writer to forget. A string, key or value, holding a lone
   surrogate or a noncharacter is refused, as I-JSON (RFC 7493) requires:
   `utf8.encode` turns a lone surrogate into U+FFFD, so two different
-  strings would hash the same.
+  strings would hash the same. `isInterchangeText(s)` is that rule. For
+  text that records something already done (a program's output, a file
+  that was read), which must be kept anyway,
+  `replaceNonInterchangeCharacters(s)` puts U+FFFD in place of each such
+  character; no door does that for you.
 - **Two objects are equal when their fields are.** Fields compare in any
   order, all the way down, with `1` equal to `1.0` as in Dart. A
   `JsonObject` never equals a plain map with the same fields. A
