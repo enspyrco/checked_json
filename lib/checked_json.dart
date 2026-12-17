@@ -3,7 +3,8 @@
 /// naming the field by its whole [FieldPath]; [JsonValue] for a value of any
 /// kind; [MutableJsonObject] for building one; and
 /// [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers] for wire text of any
-/// JSON kind.
+/// JSON kind. [VouchedJsonValue] and [VouchedText] let a refusal name what a
+/// schema the sender did not write declares.
 library;
 
 export 'src/decode_json.dart';

@@ -202,7 +202,9 @@ throw JsonFieldException.at(json.path.named('author'), WantedPhrase('an actor id
 
 The phrase is a `WantedPhrase`, whose text must be a constant: a refusal
 repeats nothing the sender wrote, so `WantedPhrase(name)` with a `name` read
-from the data is an analyzer warning, as a reader's variable key is.
+from the data is an analyzer warning, as a reader's variable key is. The one
+exception is a schema the sender did not write: see "Naming what a schema
+declares" below.
 
 There is no other way to make a `FieldPath`, and no code around a read adds to
 a refusal's path afterwards, so a path is never left out or written twice.
@@ -229,6 +231,41 @@ Three things a refusal can still name, because the code handed them over:
   value`). A value from outside goes through `parse`.
 - Whatever a `JsonObject` holds, through its `toString`, which is not a
   refusal: logging an object logs its fields.
+
+## Naming what a schema declares
+
+A value checked against a schema known only at run time (a model's tool
+call against the tool's input schema) is best refused in the schema's
+terms: "`count` is not an integer from 1 to 10". The schema's names and
+listed values are not the sender's text, but a reader's key must be a
+constant, so say once, for the whole schema, that the sender wrote none of
+it, and its keys and strings come out as `VouchedText`:
+
+```dart
+final schema = VouchedJsonValue.notWrittenBySender(entry.value('input'));
+for (final (:key, value: spec) in schema.field('properties').fields()) {
+  final v = call.vouchedValueOrNull(key);       // refusals name `count`
+  final most = spec.fieldOrNull('maximum')?.asVouchedInteger();
+  if (v != null && most != null && v.asInteger() > most.value) {
+    throw JsonFieldException.at(v.path, WantedPhrase.integerFrom(null, most));
+  }
+}
+```
+
+`vouchedValue(name)` refuses an absent field at its name. `WantedPhrase`
+phrases a schema's bounds (`integerFrom`, `numberFrom`, `stringOfCodePoints`,
+`listOfItems`, either bound optional) from `VouchedNumber`s and its listed
+values (`oneOf`) from `VouchedText`s, so a phrase repeats no number or text
+the sender sent: a bound comes from the schema (`asVouchedInteger`) or from
+a constant (`VouchedNumber.constant(10)`), never from the call.
+
+checked_json cannot tell who wrote a value, so `notWrittenBySender` is the
+caller's claim, made where the author is known: the module that wrote the
+schema, or the reader that verified the entry holding it. Never wrap the
+call itself, a request body, or anything built from one: every key and
+string in it could then reach a refusal, and from there a log. Nothing in
+checked_json makes `VouchedText` from data any other way; `decode`, `of`
+and `parse` never do.
 
 ## Building one object from others
 

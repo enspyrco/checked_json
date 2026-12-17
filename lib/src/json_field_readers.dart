@@ -43,6 +43,16 @@ mixin _JsonFieldReaders on _Routed {
   JsonValue? valueOrNull(@mustBeConst String k) =>
       _lookup(k) == null ? null : _present(k);
 
+  /// The field at [k], a name the sender did not write (one the schema
+  /// a value is checked against names), as a [JsonValue] whose path names it, so a refusal tells
+  /// the sender which field the schema wants: `count is not an integer from
+  /// 1 to 10`. An absent one is refused at that name.
+  JsonValue vouchedValue(VouchedText k) => _present(k.text);
+
+  /// As [vouchedValue], with null for an absent or null field.
+  JsonValue? vouchedValueOrNull(VouchedText k) =>
+      _lookup(k.text) == null ? null : _present(k.text);
+
   JsonValue _present(String k) =>
       _contains(k) ? _field(k) : throw _refused(k, 'present');
 

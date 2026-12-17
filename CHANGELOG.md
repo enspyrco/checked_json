@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.4
+
+- **Refusals can name what a schema declares.** A value checked against a
+  schema known only at run time (a model's tool call against a tool's
+  input schema) can be refused in the schema's terms: "`count` is not an
+  integer from 1 to 10". `VouchedJsonValue.notWrittenBySender(schema)` is
+  the caller's claim, once per document, that the sender wrote none of it.
+  Its keys and strings then come out as `VouchedText` (`fields()`,
+  `elements()`, `asVouchedText()`) and its numbers as `VouchedNumber`
+  (`asVouchedInteger()`, `asVouchedNumber()`); `VouchedText.constant` and
+  `VouchedNumber.constant` make one in code.
+- `vouchedValue(name)` and `vouchedValueOrNull(name)` read a field by a
+  `VouchedText` and refuse at that name, an absent field included.
+  `FieldPath.vouched(name)` builds the step.
+- `WantedPhrase.integerFrom`, `numberFrom`, `stringOfCodePoints` and
+  `listOfItems` phrase a schema's bounds from `VouchedNumber`s, either
+  optional ("a list of at least 1 item", "a string of exactly 3 code
+  points"), and `oneOf` its listed values from `VouchedText`s, quoted.
+  Nothing else makes vouched text or numbers from data: `decode`, `of` and
+  `parse` never do, so a number or string the sender sent still never
+  reaches a refusal.
+
 ## 0.7.2
 
 - **`valueAtKeyFromData(k)`** reads the field at a key the data supplied
