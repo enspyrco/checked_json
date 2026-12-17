@@ -9,7 +9,7 @@
 /// sender did not write declares.
 library;
 
-export 'src/decode_json.dart';
+export 'src/decode_json.dart' hide decodeCheckedJson;
 export 'src/interchange_text.dart'
     show isInterchangeText, replaceNonInterchangeCharacters;
 export 'src/json_object.dart';

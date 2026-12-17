@@ -71,16 +71,31 @@ const jsonValueCountLimit = 1000000;
 Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
   String text, {
   Set<String> integerFieldsAsStrings = const {},
+}) =>
+    decodeCheckedJson(text, integerFieldsAsStrings, replacing: false);
+
+/// [text] decoded as [decodeJsonRefusingDuplicateKeysAndUnsafeIntegers]
+/// decodes it, except that when [replacing], a string, key or value, that
+/// is not [isInterchangeText] has each such character replaced by U+FFFD
+/// (as [replaceNonInterchangeCharacters] does) rather than being refused,
+/// whether the text wrote it plainly or as a `\u` escape. Two keys of one
+/// object that are the same once replaced are refused as a key named twice.
+/// Not exported: `JsonObject` and `JsonValue` name the choice.
+Object? decodeCheckedJson(
+  String text,
+  Set<String> integerFieldsAsStrings, {
+  required bool replacing,
 }) {
   // Before jsonDecode, since a web build's jsonDecode walks nested lists by
   // recursion and would run out of stack before any later check.
   _refuseDeepNesting(text);
   final value = _decodeQuietly(text);
-  final quote = _refuseDuplicateKeysAndUnsafeIntegers(
+  final (:quote, :replaced) = _refuseDuplicateKeysAndUnsafeIntegers(
     text,
     integerFieldsAsStrings,
+    replacing: replacing,
   );
-  if (quote.isEmpty) return value;
+  if (quote.isEmpty) return replaced ? _replacedThroughout(value) : value;
   final quoted = StringBuffer();
   var from = 0;
   for (final (:start, :end) in quote) {
@@ -92,8 +107,23 @@ Object? decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
     from = end;
   }
   quoted.write(text.substring(from));
-  return _decodeQuietly(quoted.toString());
+  final requoted = _decodeQuietly(quoted.toString());
+  return replaced ? _replacedThroughout(requoted) : requoted;
 }
+
+/// [value], fresh from `jsonDecode`, with every key and string passed
+/// through [replaceNonInterchangeCharacters]. The scan has already refused
+/// two keys that would then be the same, and nesting past
+/// [jsonObjectNestingLimit], so this recursion is bounded.
+Object? _replacedThroughout(Object? value) => switch (value) {
+      final String s => replaceNonInterchangeCharacters(s),
+      final Map<String, Object?> m => <String, Object?>{
+          for (final MapEntry(:key, :value) in m.entries)
+            replaceNonInterchangeCharacters(key): _replacedThroughout(value),
+        },
+      final List<Object?> l => [for (final e in l) _replacedThroughout(e)],
+      _ => value,
+    };
 
 /// [text] decoded by `jsonDecode`, or a [FormatException] that repeats none
 /// of it. Every decode here goes through this, so none can pass the text on:
@@ -146,13 +176,20 @@ void _refuseDeepNesting(String text) {
 /// has already accepted, so this walks its structure without checking its
 /// syntax again.
 ///
+/// When [replacing], a string that is not [isInterchangeText] is not
+/// refused: a key is compared with the others once its characters are
+/// replaced, and [replaced] says whether any string needs replacing.
+///
 /// Returns where in [text] each integer that is the value of a field named
 /// in [asStrings] is written, in order.
-List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
+({List<({int start, int end})> quote, bool replaced})
+    _refuseDuplicateKeysAndUnsafeIntegers(
   String text,
-  Set<String> asStrings,
-) {
+  Set<String> asStrings, {
+  required bool replacing,
+}) {
   final quote = <({int start, int end})>[];
+  var replaced = false;
   // One entry per open object or list: the keys an object has named so far,
   // or null for a list.
   final open = <Set<String>?>[];
@@ -191,17 +228,29 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         valueOf = null;
         i++;
       case _quote:
-        final (:key, :end) = _string(text, i);
-        if (!isInterchangeText(key)) {
-          throw FormatException(
-            'a string with a lone surrogate or a noncharacter',
-            null,
-            i,
-          );
+        final (key: written, :end) = _string(text, i);
+        var key = written;
+        if (!isInterchangeText(written)) {
+          if (!replacing) {
+            throw FormatException(
+              'a string with a lone surrogate or a noncharacter',
+              null,
+              i,
+            );
+          }
+          key = replaceNonInterchangeCharacters(written);
+          replaced = true;
         }
         if (expectingKey) {
           if (!open.last!.add(key)) {
-            throw FormatException('a key named twice in one object', null, i);
+            throw FormatException(
+              key == written
+                  ? 'a key named twice in one object'
+                  : 'a key named twice in one object once its lone '
+                      'surrogates and noncharacters are replaced',
+              null,
+              i,
+            );
           }
           valueOf = key;
         } else {
@@ -227,7 +276,7 @@ List<({int start, int end})> _refuseDuplicateKeysAndUnsafeIntegers(
         i++;
     }
   }
-  return quote;
+  return (quote: quote, replaced: replaced);
 }
 
 /// The index just past the number starting at [start] in [text], and whether

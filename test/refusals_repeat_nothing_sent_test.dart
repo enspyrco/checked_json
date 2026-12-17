@@ -34,6 +34,12 @@ final refusals = <String, void Function()>{
   'nesting too deep': () => JsonObject.decode(
       '{"$secret": "$secret", "a": ${'[' * 600}${']' * 600}}'),
   'not an object': () => JsonObject.decode('["$secret"]'),
+  'replacing, two keys the same once replaced': () =>
+      JsonObject.decodeReplacingNonInterchangeCharacters(
+          '{"$secret$bs' 'ufdd0": 1, "$secret$bs' 'ufdef": "$secret"}'),
+  'replacing, a real duplicate key': () =>
+      JsonObject.decodeReplacingNonInterchangeCharacters(
+          '{"$secret": 1, "$secret": "$secret$bs' 'ufdd0"}'),
   'the raw decoder, a duplicate key': () =>
       decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
           '[{"$secret": 1, "$secret": 2}]'),

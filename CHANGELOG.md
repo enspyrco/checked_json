@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.5
+
+- **`JsonObject.decodeReplacingNonInterchangeCharacters(text)`**, and the
+  same on `JsonValue`, decode received JSON that records something already
+  done (a message a platform delivered, a program's output) and keep it:
+  each lone surrogate and noncharacter in a string, key or value, becomes
+  U+FFFD, whether the text wrote it plainly or as a `\u` escape, where
+  `decode` refuses the whole text. A good surrogate pair written as two
+  escapes is kept. Two keys of one object that are the same once replaced
+  are refused, with a message saying so, as is everything else `decode`
+  refuses: a real duplicate key, an unsafe integer, a number too large or
+  from 2^53 to 1e21, nesting or values past the limits. `decode` itself is
+  unchanged.
+
 ## 0.7.4
 
 - **Refusals can name what a schema declares.** A value checked against a
