@@ -208,8 +208,12 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// value that is already decoded: one element of a decoded list, or a
   /// message whose kind is not known until it is looked at.
   ///
+  /// A [JsonObject] is itself, path included, so `JsonObject.parse(json
+  /// .valueOrNull('schema'))` still refuses as `schema.properties`; one
+  /// from [raw] has no path to keep.
+  ///
   /// A map is copied as [JsonObject.of] copies one, since whoever passed it
-  /// may still hold it; a [JsonObject] is itself. Its keys are taken to be
+  /// may still hold it. Its keys are taken to be
   /// the sender's, so a map inside it of more than [jsonObjectKeyCountLimit]
   /// keys is refused, and a refusal from the copy names a field by its position
   /// among the keys sorted, as [decodedFields] counts (`{1}[0]`), never by
@@ -307,7 +311,9 @@ final class JsonObject extends UnmodifiableMapBase<String, Object?>
   /// The result is an object built by code, not reached by a read, so it
   /// starts a new read: a refusal from its readers names its fields from
   /// itself. Only a read hands out a route; [without], [JsonObject.merge]
-  /// and [toMutable] build in the same way.
+  /// and [toMutable] build in the same way. Keeping the old route would be
+  /// wrong for a field named by position, since adding or dropping a key
+  /// renumbers the fields after it.
   JsonObject withFields(Map<String, Object?> more) =>
       JsonObject._frozen(Map.unmodifiable(
           {..._fields, ..._frozenFields(more, _FieldsNamedBy.key)}));

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.7
+
+- **`JsonValue.asDecodedJson()` reads JSON held in a string on that
+  string's path.** A refusal from inside it names the whole way there,
+  `req.body.user.id`, rather than starting again at `user.id`. Text
+  `JsonValue.decode` would refuse is refused at the string's own path,
+  saying why and at what offset, with nothing the string holds.
+- `raw` and `JsonObject.parse` say how to keep a path: read a field the code
+  names with `value` or `valueOrNull`, whose object `parse` hands back as it
+  is, path included. A value from `raw` has no path, since its key need not
+  be one the code knows.
+- `withFields` and `without` still start a new path, and their documentation
+  now says why: adding or dropping a key renumbers the fields after it, so
+  the old path would point at the wrong field.
+- Development only: enspyr_lint_rules ^0.1.0 replaces is_lint_rules.
+
 ## 0.7.6
 
 - **An object read from outside names at most `jsonObjectKeyCountLimit`

@@ -62,6 +62,12 @@ mixin _JsonFieldReaders on _Routed {
   /// The field as it was decoded, for a value whose shape the caller reads
   /// with a pattern (one of several kinds) or passes on untouched. An object
   /// inside is a [JsonObject], and a list refuses changes.
+  ///
+  /// The value carries no path, since [k] need not be a name the code
+  /// knows, so a read from it starts a new path: `JsonObject.parse(json
+  /// .raw('schema'))` refuses `properties`, not `schema.properties`. To keep
+  /// the path, read a field the code names with [value] or [valueOrNull],
+  /// whose object [JsonObject.parse] hands back as it is.
   Object? raw(String k) => _lookup(k);
 
   String string(@mustBeConst String k) => _field(k).asString();
