@@ -102,20 +102,10 @@ sealed class JsonValue {
   /// began. A [parse] that returns a `Future` is an [ArgumentError] whatever
   /// the string, since what that Future fails with would arrive after this
   /// returns; the Future's own failure is dropped.
-  ///
-  /// For a string that holds JSON, [asDecodedJson] keeps the inner read's
-  /// paths instead.
   T asParsed<T extends Object>(T? Function(String) parse, WantedPhrase wanted);
 
-  /// The string decoded as JSON, as [JsonValue.decode] decodes text, and
-  /// handed out on this value's own [path]. So a refusal from inside it
-  /// names the whole way there, `request.body.user.id`, where `body` is the
-  /// string field holding the JSON.
-  ///
-  /// A [JsonFieldException] at this value's path when it is not a string,
-  /// or when [JsonValue.decode] would refuse the text. The refusal says why
-  /// in checked_json's own words and gives the offset in the string,
-  /// repeating nothing the string holds.
+  /// The string decoded as [JsonValue.decode] decodes it, on this value's
+  /// [path], so a refusal inside names `body.user.id`.
   JsonValue asDecodedJson();
 }
 
@@ -201,11 +191,9 @@ mixin _ValueReaders on _Routed {
       decoded =
           _wrapDecoded(decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text));
     } on JsonFieldException {
-      // Its path starts inside the text and is not this value's; the
-      // limits it enforces were checked before, so this is not expected.
       throw _notA('JSON text');
     } on FormatException catch (e) {
-      // decode_json's own messages, which hold limits and never the text.
+      // decode_json's messages never hold the text.
       final at = e.offset == null ? '' : ', at offset ${e.offset}';
       throw _notA('JSON text (${e.message}$at)');
     }
