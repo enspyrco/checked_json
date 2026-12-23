@@ -123,7 +123,7 @@ String describe(JsonValue v) => switch (v) {
 ```
 
 A switch over `valueOrNull(k)` names its two cases, a value and null, rather
-than ending in `_`, so the compiler still checks it whole and is_lint_rules'
+than ending in `_`, so the compiler still checks it whole and enspyr_lint_rules'
 `no_default_on_closed_type` has nothing to report:
 
 ```dart
