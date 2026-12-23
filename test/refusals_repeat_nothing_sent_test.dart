@@ -143,6 +143,19 @@ final refusals = <String, void Function()>{
   'asParsed, a parse that throws with the text as source': () =>
       JsonValue.decode('"$secret"')
           .asParsed(int.parse, WantedPhrase('a count')),
+  'asDecodedJson, a duplicate key': () =>
+      JsonValue.parse('{"$secret": 1, "$secret": 2}').asDecodedJson(),
+  'asDecodedJson, bad text': () =>
+      JsonValue.parse('{"$secret": $secret}').asDecodedJson(),
+  'asDecodedJson, not a string': () =>
+      JsonValue.decode('{"$secret": "$secret"}').asDecodedJson(),
+  'asDecodedJson, a read inside it': () =>
+      JsonValue.decode('{"a": "{\\"$secret\\": \\"$secret\\"}"}')
+          .asObject()
+          .value('a')
+          .asDecodedJson()
+          .asObject()
+          .integer('b'),
   'valueAtKeyFromData, a value of the wrong kind': () =>
       JsonObject.decode('{"$secret": "$secret", "a": 1}')
           .valueAtKeyFromData(secret)!

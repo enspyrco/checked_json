@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7
+
+- `JsonValue.asDecodedJson()`: JSON held in a string, read on the string's
+  path, so a refusal inside names `body.user.id`.
+- Development only: enspyr_lint_rules ^0.1.0 replaces is_lint_rules.
+
 ## 0.7.6
 
 - **An object read from outside names at most `jsonObjectKeyCountLimit`

@@ -135,7 +135,7 @@ final note = switch (json.valueOrNull('note')) {
 
 Or read it as the kind you expect, refused otherwise: `asString()`,
 `asInteger()`, `asNumber()`, `asBoolean()`, `asObject()`, `asList()` and
-`asParsed(Id.parse, WantedPhrase('an id'))`. A `JsonList` hands out each
+`asParsed(Id.parse, WantedPhrase('an id'))`. JSON in a string is `asDecodedJson()`. A `JsonList` hands out each
 element as a `JsonValue` that knows its place (`items[2]`). It is not a Dart
 `List`, so an element can't be tested with `is String` by mistake.
 `jsonEncode` writes every kind as the JSON it came from, and two values are equal when their contents

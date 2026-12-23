@@ -129,9 +129,60 @@ void main() {
           '{0}');
     });
 
+    test('parse hands back a read object with its route', () {
+      expect(
+          refusedAt(
+              () => JsonObject.parse(json.valueOrNull('meta'))!.string('name')),
+          'meta.name');
+      expect(
+          refusedAt(() => JsonObject.parse(json.raw('meta'))!.string('name')),
+          'name');
+    });
+
     test('equality ignores the route', () {
       expect(json.object('meta'), json['meta']);
       expect(json.object('meta').hashCode, json['meta'].hashCode);
+    });
+  });
+
+  group('JSON held in a string is read on that string\'s route', () {
+    final outer = JsonObject.decode(
+        '{"req": {"body": "{\\"user\\": {\\"id\\": \\"x\\"}, \\"n\\": [1, true]}"}}');
+
+    test('a refusal inside names the whole way there', () {
+      final body = outer.object('req').value('body').asDecodedJson();
+      expect(refusedAt(() => body.asObject().object('user').integer('id')),
+          'req.body.user.id');
+      expect(refusedAt(() => body.asObject().string('n')), 'req.body.n');
+      expect(
+          refusedAt(() => body.asObject().value('n').asList().last.asInteger()),
+          'req.body.n[1]');
+    });
+
+    test('what it decodes equals what JsonValue.decode makes', () {
+      expect(outer.object('req').value('body').asDecodedJson(),
+          JsonValue.decode('{"user": {"id": "x"}, "n": [1, true]}'));
+    });
+
+    test('a value that is not a string is refused at its own path', () {
+      expect(refusedAt(() => outer.value('req').asDecodedJson()), 'req');
+    });
+
+    test('text decode refuses is refused at the string, saying why', () {
+      for (final (text, why) in [
+        ('{"a": 1, "a": 2}', 'a key named twice in one object'),
+        ('{"a": ', 'not JSON text'),
+        ('[1e400]', 'a number too large for a double'),
+      ]) {
+        final v = JsonObject.of({'s': text}).value('s');
+        expect(
+          v.asDecodedJson,
+          throwsA(isA<JsonFieldException>()
+              .having((e) => '${e.path}', 'path', 's')
+              .having((e) => e.wanted, 'wanted', contains(why))),
+          reason: text,
+        );
+      }
     });
   });
 }

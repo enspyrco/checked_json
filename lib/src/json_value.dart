@@ -103,6 +103,10 @@ sealed class JsonValue {
   /// the string, since what that Future fails with would arrive after this
   /// returns; the Future's own failure is dropped.
   T asParsed<T extends Object>(T? Function(String) parse, WantedPhrase wanted);
+
+  /// The string decoded as [JsonValue.decode] decodes it, on this value's
+  /// [path], so a refusal inside names `body.user.id`.
+  JsonValue asDecodedJson();
 }
 
 /// A value that knows how a read reached it.
@@ -175,6 +179,25 @@ mixin _ValueReaders on _Routed {
           'a parse that returns a Future', 'parse', 'must return its value');
     }
     return value ?? (throw _notA(wanted.text));
+  }
+
+  JsonValue asDecodedJson() {
+    final text = switch (_held) {
+      final String s => s,
+      _ => throw _notA('a string of JSON text'),
+    };
+    final Object? decoded;
+    try {
+      decoded =
+          _wrapDecoded(decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text));
+    } on JsonFieldException {
+      throw _notA('JSON text');
+    } on FormatException catch (e) {
+      // decode_json's messages never hold the text.
+      final at = e.offset == null ? '' : ', at offset ${e.offset}';
+      throw _notA('JSON text (${e.message}$at)');
+    }
+    return _valueAt(decoded, _route);
   }
 }
 

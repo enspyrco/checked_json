@@ -62,6 +62,7 @@ mixin _JsonFieldReaders on _Routed {
   /// The field as it was decoded, for a value whose shape the caller reads
   /// with a pattern (one of several kinds) or passes on untouched. An object
   /// inside is a [JsonObject], and a list refuses changes.
+  /// It carries no path; [valueOrNull] keeps one.
   Object? raw(String k) => _lookup(k);
 
   String string(@mustBeConst String k) => _field(k).asString();
